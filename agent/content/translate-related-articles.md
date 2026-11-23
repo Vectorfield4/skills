@@ -103,9 +103,9 @@ Rules for every file written:
 
 ## 6. Publish
 
-Only when the caller asked for publication. Prefer the WordPress MCP when the
-session has it (`ewpa/create-post` with `status`), otherwise `wp-publish` with
-the project's site config and `--dry-run` first.
+Only when the caller asked for publication. Use `wp-publish` with the project's
+site config and `--dry-run` first. For later edits to an existing post, use
+`wp-update`; do not create a replacement post.
 
 Then close the loop: `wp-record` writes `wp_id` / `wp_url` / `status` back into
 the frontmatter, `wp-sync-tags` assigns the frontmatter tags. A published post

@@ -86,6 +86,9 @@ The agent runs the chain in order:
 | 5 | `product-match` (through `content-product-scout`) | products for the tags the article uses, images copied into the project, caption = model name; keeps `data/<host>/tags.yaml` fresh |
 | 6 | `wp-publish` -> `wp-record` -> `wp-sync-tags` | optional publish, then frontmatter write-back |
 
+For changes to an existing post, use `wp-update`. It updates selected post fields
+through the WordPress REST API and optional Yoast fields through the Yoast ability.
+
 Gate 2 is the one that prevents duplicated work: a `published` match is skipped,
 a `draft` match is finished rather than re-fetched, and a `wp_slug` match means
 the archive is behind WordPress, not that the story is new.
