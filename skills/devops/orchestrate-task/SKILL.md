@@ -1,13 +1,15 @@
 ---
 name: orchestrate-task
-description: "Routes tasks to Depth-1 architects (frontend/backend), coordinates a single feature branch, parallel copy rounds, and final push to main."
+description: "Routes frontend, backend, and DevOps work to scope-specific architects, coordinates a single feature branch, and closes the quality loop."
 ---
 
 # Orchestrate Task
 
-Depth 1: every frontend
-task maps unconditionally to `frontend-architect`; every non-frontend
-task maps unconditionally to `backend-architect`. Every task closes
+Depth 1 routes frontend work to `ui-architect`, backend/API and CLI/lib work
+to `backend-architect`, and CI/infrastructure/release work to
+`devops-architect`. Cross-cutting work follows its primary change; split
+independent scopes and use the matching architect for each. RAG is conditional
+on useful prior experience, not a default step. Every task closes
 through the quality loop: `reviewer` (scoring) → `qa` (push on
 `decision: merge`); `bounce` routes findings back to the owning worker,
 `explore` re-decomposes.
@@ -36,6 +38,12 @@ Identify the project type by markers; route per depth-1 rules:
 - **CLI/lib**: package.json with bin/main, or Makefile + src/
 - **infra**: docker-compose.yml, Dockerfile, .github/workflows
 - **content**: Markdown-heavy, no code
+
+Route by the requested change, not only by repository type: frontend/UI to
+`ui-architect`; backend/API and CLI/lib to `backend-architect`; CI, build,
+deployment, infrastructure, and release to `devops-architect`. For fullstack
+work, use the architect for the primary scope; split independent scopes into
+separate tasks and route each to its matching architect.
 
 ### 3. Load Project Rules (lightweight)
 
@@ -75,8 +83,9 @@ domain memory, splits composite tasks, and delegates to its worker inside
 its own turn. The orchestrator never re-plans.
 
 - Forward the task to the row-owner; do not split it here.
-- Patterns: frontend structure lives in `ui-architect`; backend layering,
-  CLI surface, infra, and content structure live in `backend-architect`.
+- Patterns: frontend structure lives in `ui-architect`; backend/API and CLI/lib
+  structure live in `backend-architect`; delivery and infrastructure structure
+  live in `devops-architect`.
 - `acceptance_criteria`: name concrete verifiable gates (`lint`/`test`/`build`/`typecheck` per `AGENTS.md` Commands) — that reference is the reviewer's trigger to run them (execute-review step 3)
 
 ### 5.1. Carry complexity to the review
@@ -130,9 +139,10 @@ structural layout provided in `./payloads/task.json`. TASK
 payloads carry the full bundle — steps 4.7 (`file_inventory`), 5.1
 (`complex`), 5.3 (`assets`).
 
-- Frontend: delegate `frontend-architect` **once** with the
-  full context bundle. It recalls domain memory, binds the i18n keys, splits
-  composite tasks, and delegates to `frontend-implementer` (and `content`
+- Frontend: delegate `ui-architect` **once** with the
+  full context bundle. When relevant prior experience is found, it may add
+  memory context; it binds the i18n keys, splits
+  composite tasks, and delegates to `ui-implementer` (and `content`
   in parallel on heavy copywork) inside its own turn. Never pre-plan or
   re-invoke it; an underspecified scope is fixed by the architect.
 - **Image generation: fan out `drawer` in parallel with the architect pass.**
@@ -148,10 +158,12 @@ payloads carry the full bundle — steps 4.7 (`file_inventory`), 5.1
   `runs.all([{key, agent, task}, ...])` (see step 8.5). One sibling failing
   does not block the others; bounce findings are routed back per-worker, not
   to the group.
-- Non-frontend (backend/CLI/lib/infra/content): delegate to
-  `backend-architect` — the single authority for non-frontend scopes. It
-  recalls domain memory, routes to `backend`/`devops`/`content`, and splits
-  composite tasks. `complex` is carried for the reviewer, never a gate.
+- Backend/API and CLI/lib: delegate to `backend-architect`, which decomposes
+  implementation and routes copy to `content` when needed.
+- CI/infrastructure/release: delegate to `devops-architect`, which scopes
+  delivery changes and routes implementation to the available DevOps worker.
+- `complex` is carried for the reviewer, never a gate. Architects use RAG only
+  for repeated, bounced, or consequential work; unavailable memory is skipped.
 
 ### 7.2. Stage assembly — no merge, one branch
 
@@ -177,8 +189,12 @@ findings back to the orchestrator on `decision: bounce`). No PR, no human gate.
 
 ### 8.2. Record project-task (after success)
 
-After the push completes, write the routing memory so the next
-message routes without re-discovery:
+After the push completes, write routing memory only when this task revealed a
+non-obvious, reusable project routing pattern. Do not store routine task titles
+or patterns already clear from the project files. Skip this step if pgvec is
+unavailable:
+
+Tool arguments: `../../ai/references/pgvector-api.md`.
 
 ```
 pgvec_remember({ content: "task pattern: <sig> -> project: <name>", tags: ["project-task", "project:<name>"], source_type: "observation", valid_until: "<today+90d>", idempotency_key: "project-task:<hash>" })
@@ -233,8 +249,10 @@ code quality rules directly.
 - Every sub-task delegated to a worker; maybe drawer too: every `source:
   generate` asset row has a `drawer` delegation; the implementer does not
   generate images
-- Every frontend task delegated to `frontend-architect`; every
-  non-frontend task to `backend-architect` — each at most once per task
+- Frontend tasks use `ui-architect`; backend/API and CLI/lib use
+  `backend-architect`; CI/infrastructure/release use `devops-architect`
+- Independent cross-cutting scopes are routed to their matching architects
+- RAG is skipped for routine isolated work and gracefully skipped when pgvec is unavailable
 - Exactly one worktree per `task_id`, created by the orchestrator
   (step 6.5); every delegated payload carries `cwd` = that worktree
 - No Depth 1/2 subagent runs `worktree add` / `fetch` / `pull` / `rebase` /

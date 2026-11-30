@@ -1,0 +1,83 @@
+#!/usr/bin/env node
+// Starts the data editor: reads data-editor.yaml, opens a workbook when the
+// config names one, and prints the local URL.
+
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
+
+import { parseConfig, CONFIG_NAME } from "../src/core/config.mjs";
+import { createDataEditorServer } from "../src/server/app.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_CONFIG = path.resolve(HERE, "..", CONFIG_NAME);
+
+function flags(argv) {
+  const out = { _: [] };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (!arg.startsWith("--")) {
+      out._.push(arg);
+      continue;
+    }
+    const [name, inline] = arg.slice(2).split("=");
+    if (name === "no-open" || name === "help") {
+      out[name] = true;
+      continue;
+    }
+    const value = inline ?? argv[(i += 1)];
+    if (value === undefined) throw new Error(`--${name} needs a value`);
+    out[name] = value;
+  }
+  return out;
+}
+
+function openBrowser(url) {
+  const command = process.platform === "win32" ? "cmd" : process.platform === "darwin" ? "open" : "xdg-open";
+  const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
+  try {
+    spawn(command, args, { detached: true, stdio: "ignore" }).unref();
+  } catch {
+    /* a headless machine still has the printed URL */
+  }
+}
+
+const args = flags(process.argv.slice(2));
+if (args.help) {
+  console.log("usage: data-editor [--config data-editor.yaml] [--open file.xlsx] [--port 4317] [--no-open]");
+  process.exit(0);
+}
+
+const configPath = path.resolve(args.config ?? DEFAULT_CONFIG);
+const config = parseConfig(readFileSync(configPath, "utf8"));
+if (args.port) config.port = Number(args.port);
+if (args.open) config.open = args.open;
+
+// Container overrides: the image mounts the project at /workspace and binds
+// 0.0.0.0 instead of the loopback default in data-editor.yaml.
+if (process.env.DATA_EDITOR_ROOT) config.workspace = process.env.DATA_EDITOR_ROOT;
+if (process.env.DATA_EDITOR_PORT) config.port = Number(process.env.DATA_EDITOR_PORT);
+if (process.env.DATA_EDITOR_HOST) config.host = process.env.DATA_EDITOR_HOST;
+const noOpen = Boolean(args["no-open"]) || process.env.DATA_EDITOR_NO_OPEN === "1";
+
+const { server, openFromPath } = createDataEditorServer({ config });
+
+server.listen(config.port, config.host, async () => {
+  const url = `http://${config.host}:${config.port}/`;
+  console.log(`${config.title} - ${url}`);
+  if (config.open) {
+    try {
+      await openFromPath(config.open);
+      console.log(`opened ${config.open}`);
+    } catch (error) {
+      console.warn(`could not open ${config.open}: ${error.message}`);
+    }
+  }
+  if (!noOpen) openBrowser(url);
+});
+
+server.on("error", (error) => {
+  console.error(`[data-editor] ${error.message}`);
+  process.exit(1);
+});

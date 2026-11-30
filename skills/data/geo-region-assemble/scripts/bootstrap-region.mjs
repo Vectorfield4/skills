@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-// Bootstraps a new geo/<region>/ folder: area.yaml, districts.json template and
-// per-district folders with area.yaml and an empty springs.geojson.
-// Read-only with respect to the network: it only writes local files.
+// Creates the Markdown and GeoJSON skeleton for one new project region.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -12,108 +10,81 @@ const usage = `Usage:
   node scripts/bootstrap-region.mjs --region kaliningrad-oblast --districts geo/kaliningrad-oblast/districts.json
 
 Flags:
-  --region     geo folder name (required)
-  --districts  path to a districts.json mapping; creates per-district folders
-  --force      overwrite existing area.yaml and empty springs.geojson
+  --region     geo folder slug (required)
+  --districts  JSON mapping of district names and slugs
+  --force      replace generated placeholders and empty springs files
   --help       print this usage and exit`;
 
-const toAreaCard = ({ name, type, subject, description }) => {
-  const body = description
-    .replace(/\r\n/g, "\n")
-    .trim()
-    .split("\n")
-    .map((line) => (line.length > 0 ? `  ${line}` : ""))
-    .join("\n");
-  const lines = [`name: ${JSON.stringify(name)}`];
-  if (type) lines.push(`type: ${JSON.stringify(type)}`);
-  if (subject) lines.push(`subject: ${JSON.stringify(subject)}`);
-  lines.push("description: |", body);
-  return `${lines.join("\n")}\n`;
-};
-
-const areaTemplate = (region) => `# ${region}
-
-## Область
-
-TODO: описание региона.
-
-## Как устроена папка
-
-Внутренняя секция, вырезается загрузчиком.
-`;
-
+const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const emptySprings = () => JSON.stringify({ type: "FeatureCollection", count: 0, features: [] }, null, 2) + "\n";
+const regionArea = (region) =>
+  `# ${region}
 
-const emptyDistricts = (region) => JSON.stringify({
-  region,
-  admin_subject: region,
-  bbox: [0, 0, 0, 0],
-  districts: [],
-}, null, 2) + "\n";
+<!-- TODO: Replace this placeholder with a sourced regional profile before publishing. -->
+
+Regional description pending research.
+`;
+const districtArea = (name, region) =>
+  `# ${name}
+
+<!-- TODO: Replace this placeholder with a sourced district profile before publishing. -->
+
+District of ${region}. Description pending research.
+`;
+const emptyDistricts = (region) => JSON.stringify({ region, admin_subject: region, districts: [] }, null, 2) + "\n";
 
 const main = () => {
-  if (wantsHelp(process.argv.slice(2))) {
+  const argv = process.argv.slice(2);
+  if (wantsHelp(argv)) {
     process.stdout.write(`${usage}\n`);
-    process.exit(0);
+    return;
   }
-
-  const flags = parseFlags(process.argv.slice(2), { region: "string", districts: "string", force: "boolean" });
-  if (!flags.region) throw new Error("--region is required");
+  const flags = parseFlags(argv, { region: "string", districts: "string", force: "boolean" });
+  if (!flags.region || !slugPattern.test(flags.region)) throw new Error("--region must be a lowercase slug");
 
   const regionDir = path.join(process.cwd(), "geo", flags.region);
   mkdirSync(regionDir, { recursive: true });
-
-  const areaFile = path.join(regionDir, "area.yaml");
-  if (flags.force || !existsSync(areaFile)) {
-    writeFileSync(
-      areaFile,
-      toAreaCard({
-        name: areaTemplate(flags.region).match(/^#\s+(.+)$/m)?.[1]?.trim() ?? flags.region,
-        subject: flags.region,
-        description: "TODO: описание региона.",
-      }),
-    );
-  }
+  const writeUnlessPresent = (file, contents) => {
+    if (flags.force || !existsSync(file)) writeFileSync(file, contents, "utf8");
+  };
+  writeUnlessPresent(path.join(regionDir, "area.md"), regionArea(flags.region));
 
   const districtsFile = flags.districts
     ? path.resolve(process.cwd(), flags.districts)
     : path.join(regionDir, "districts.json");
+  if (flags.districts && !existsSync(districtsFile)) {
+    throw new Error(`districts file not found: ${districtsFile}`);
+  }
+  if (!flags.districts && !existsSync(districtsFile)) {
+    writeFileSync(districtsFile, emptyDistricts(flags.region), "utf8");
+  }
 
-  if (flags.districts) {
-    if (!existsSync(districtsFile)) throw new Error(`districts file not found: ${districtsFile}`);
-    const data = JSON.parse(readFileSync(districtsFile, "utf8"));
-    const districts = Array.isArray(data) ? data : data.districts ?? [];
-    for (const district of districts) {
-      const slug = district.slug ?? district.district_slug;
-      if (!slug) continue;
-      const districtDir = path.join(regionDir, slug);
-      mkdirSync(districtDir, { recursive: true });
-      const districtArea = path.join(districtDir, "area.yaml");
-      if (flags.force || !existsSync(districtArea)) {
-        writeFileSync(
-          districtArea,
-          toAreaCard({
-            name: district.name ?? slug,
-            type: district.type ?? district.district_type ?? null,
-            subject: district.subject ?? district.admin_subject ?? null,
-            description: "TODO: описание района.",
-          }),
-        );
-      }
-      const springsFile = path.join(districtDir, "springs.geojson");
-      if (flags.force || !existsSync(springsFile)) {
-        writeFileSync(springsFile, emptySprings());
-      }
+  const mapping = JSON.parse(readFileSync(districtsFile, "utf8"));
+  const districts = Array.isArray(mapping) ? mapping : mapping.districts;
+  if (!Array.isArray(districts)) throw new Error("districts file must be an array or { districts: [...] }");
+  const seen = new Set();
+  for (const district of districts) {
+    const slug = district.slug ?? district.district_slug;
+    const name = district.name ?? district.district;
+    if (typeof slug !== "string" || !slugPattern.test(slug) || typeof name !== "string" || !name.trim()) {
+      throw new Error("every district needs a valid slug and a non-empty name");
     }
-  } else if (!existsSync(districtsFile)) {
-    writeFileSync(districtsFile, emptyDistricts(flags.region));
+    if (seen.has(slug)) throw new Error(`duplicate district slug: ${slug}`);
+    seen.add(slug);
+    if (district.omit_from_catalog === true) continue;
+    const districtDir = path.join(regionDir, slug);
+    mkdirSync(districtDir, { recursive: true });
+    writeUnlessPresent(path.join(districtDir, "area.md"), districtArea(name, flags.region));
+    writeUnlessPresent(path.join(districtDir, "springs.geojson"), emptySprings());
   }
 
   process.stdout.write(JSON.stringify({
     region: flags.region,
     region_dir: path.relative(process.cwd(), regionDir),
     districts_file: path.relative(process.cwd(), districtsFile),
-    created: true,
+    districts: districts.filter((district) => district.omit_from_catalog !== true).length,
+    omitted_from_catalog: districts.filter((district) => district.omit_from_catalog === true).length,
+    placeholders_created: true,
   }, null, 2) + "\n");
 };
 

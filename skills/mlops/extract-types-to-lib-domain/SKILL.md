@@ -1,3 +1,8 @@
+---
+name: extract-types-to-lib-domain
+description: "Collects exported TypeScript interfaces and aliases into lib/<domain>. Use when consolidating domain contracts for a shared skills tool."
+---
+
 # Extract types to `lib/<domain>`
 
 Moves TypeScript domain contracts that are scattered across a project into one
@@ -28,7 +33,7 @@ One pass, dry-run by default:
 
 ```bash
 node skills/mlops/extract-types-to-lib-domain/scripts/extract.mjs \
-  --from D:\docs\GitHub\skills \
+  --from <source-root> \
   --domain content \
   [--write] [--overwrite] [--allow-external] [--json]
 ```

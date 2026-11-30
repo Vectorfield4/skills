@@ -1,0 +1,28 @@
+# Local data editor config. Flat scalars only, unknown keys stop the run.
+# Paths are relative to this folder. Comments start with #.
+
+# Window title and the author line in the status bar.
+title: "{{TITLE}}"
+author: "{{AUTHOR}}"
+
+# Loopback only by default: the editor has no authentication.
+host: "{{HOST}}"
+port: {{PORT}}
+
+# Folder the file picker and save target are contained in.
+workspace: "{{WORKSPACE}}"
+
+# Workbook opened at start, or null to pick one in the browser.
+open: {{OPEN_FILE}}
+
+# true turns every mutating endpoint into a 403.
+read_only: {{READ_ONLY}}
+
+# Keep <file>.bak next to the workbook before an overwrite.
+backup: {{BACKUP}}
+
+# Undo depth per workbook, 5..500.
+max_undo: {{MAX_UNDO}}
+
+# UI labels and date month names: en or ru.
+locale: "{{LOCALE}}"

@@ -160,4 +160,4 @@ Append to the project's own `sources.json`. No code change, no reinstall.
 
 ## Tests
 
-`npm test` in `D:\docs\GitHub\skills` (vitest, `test/feeds.test.mjs`).
+`npm test` from the root of the central skills repository (Vitest, `test/feeds.test.mjs`).

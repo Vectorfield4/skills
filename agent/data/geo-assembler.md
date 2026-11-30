@@ -85,7 +85,7 @@ npm run basemap
 ```
 
 It runs only when `basemap` is in `stages`. It needs the project's `sharp` dependency
-and network access to the EOX tiles. It writes `public/map/basemap.webp` and `basemap.json`.
+and network access to the EOX tiles. It writes variants under `public/map/<group>/`; pass the map-group slug as `--name` and all member regions with `--region`.
 
 If `verify_project` is true:
 
@@ -103,7 +103,7 @@ the first non-zero exit. Do not retry a failed stage with different flags unless
 
 Allowed writes: `geo/<region>/region.geojson`, `boundaries.geojson`, `osm-springs.geojson`,
 per-district `osm-springs.geojson`, `water.geojson`, `sea.geojson`, `roads.geojson`, `index.geojson`,
-and with the basemap stage `public/map/basemap.webp` plus `basemap.json`.
+and with the basemap stage `public/map/<group>/basemap*.webp` plus `public/map/<group>/basemap.json`.
 
 Forbidden: curated `springs.geojson`, `area.md`, `authoritative-sources.json`, `src/`, pages,
 components, configs, git.

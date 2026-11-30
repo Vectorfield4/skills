@@ -1,0 +1,228 @@
+// exceljs cell <-> JSON model, plus raw snapshots for undo.
+// A snapshot keeps the full exceljs style, so undo restores formatting exactly.
+
+import { displayValue } from "../core/format.mjs";
+import { createStyle } from "../core/model.mjs";
+import { a1ToRange } from "../core/cellref.mjs";
+
+const HEX = /^#?([0-9a-fA-F]{6})$/;
+
+/** "#rrggbb" -> "FFrrggbb" (exceljs wants argb). */
+export function toArgb(color) {
+  if (!color) return null;
+  const m = HEX.exec(String(color).trim());
+  if (m) return `FF${m[1].toUpperCase()}`;
+  if (/^[0-9a-fA-F]{8}$/.test(String(color))) return String(color).toUpperCase();
+  return null;
+}
+
+/** exceljs argb/theme -> "#rrggbb" for CSS. Alpha is ignored: files often write 00FFFFFF. */
+export function toCssColor(color) {
+  if (!color) return null;
+  if (typeof color.argb === "string" && color.argb.length >= 6) {
+    return `#${color.argb.slice(-6).toLowerCase()}`;
+  }
+  return null;
+}
+
+export function styleToModel(cell) {
+  const font = cell.font ?? {};
+  const alignment = cell.alignment ?? {};
+  const fill = cell.fill ?? {};
+  const solid = fill.type === "pattern" && fill.pattern === "solid" ? toCssColor(fill.fgColor) : null;
+  return createStyle({
+    b: Boolean(font.bold),
+    i: Boolean(font.italic),
+    u: Boolean(font.underline),
+    al: alignment.horizontal ?? null,
+    va: alignment.vertical ?? null,
+    bg: solid,
+    fg: toCssColor(font.color),
+    nf: cell.numFmt ?? null,
+    wrap: Boolean(alignment.wrapText),
+  });
+}
+
+export function hasVisibleStyle(style) {
+  return Boolean(style.b || style.i || style.u || style.bg || style.fg || style.wrap || style.al || style.va);
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === "object";
+}
+
+/** exceljs cell value -> JSON (for snapshots and for writing back). */
+export function encodeValue(value) {
+  if (value == null) return null;
+  if (value instanceof Date) return { __t: "date", v: value.toISOString() };
+  if (!isPlainObject(value)) return value;
+  if (value.sharedFormula) return { __t: "formula", formula: value.sharedFormula, shared: true, result: encodeValue(value.result) };
+  if (value.formula) return { __t: "formula", formula: value.formula, result: encodeValue(value.result) };
+  if (value.richText) return { __t: "rich", richText: value.richText };
+  if (value.error) return { __t: "error", error: value.error };
+  if (value.hyperlink) return { __t: "link", text: value.text ?? value.hyperlink, hyperlink: value.hyperlink };
+  return { __t: "json", value };
+}
+
+export function decodeValue(encoded) {
+  if (encoded == null) return null;
+  if (!isPlainObject(encoded)) return encoded;
+  switch (encoded.__t) {
+    case "date":
+      return new Date(encoded.v);
+    case "formula": {
+      const out = { formula: encoded.formula };
+      if (encoded.result != null) out.result = decodeValue(encoded.result);
+      if (encoded.shared) out.sharedFormula = encoded.formula;
+      return out;
+    }
+    case "rich":
+      return { richText: encoded.richText };
+    case "error":
+      return { error: encoded.error };
+    case "link":
+      return { text: encoded.text, hyperlink: encoded.hyperlink };
+    case "json":
+      return encoded.value;
+    default:
+      return encoded;
+  }
+}
+
+/**
+ * exceljs cell -> browser model. Returns null when there is nothing to paint.
+ * Tails of a merged range are skipped: the master cell paints the whole area.
+ */
+export function cellToModel(cell, rowNumber, colNumber, options = {}) {
+  const style = styleToModel(cell);
+  const visibleStyle = hasVisibleStyle(style);
+  const value = cell.value;
+  const empty = value == null;
+
+  if (empty && !visibleStyle) return null;
+
+  let t = "s";
+  let v = null;
+  let f = null;
+  let text = "";
+  const locale = options.locale ?? "en";
+
+  if (empty) {
+    text = "";
+  } else if (typeof value === "number") {
+    t = "n";
+    v = value;
+    text = displayValue(value, cell.numFmt, { locale });
+  } else if (typeof value === "boolean") {
+    t = "b";
+    v = value;
+    text = displayValue(value, null, { locale });
+  } else if (value instanceof Date) {
+    t = "d";
+    v = value.toISOString();
+    text = displayValue(value, cell.numFmt, { locale });
+  } else if (isPlainObject(value)) {
+    if (value.formula || value.sharedFormula) {
+      t = "f";
+      f = value.formula || value.sharedFormula;
+      const result = value.result;
+      if (result instanceof Date) {
+        v = result.toISOString();
+        text = displayValue(result, cell.numFmt, { locale });
+      } else if (result != null && !isPlainObject(result)) {
+        v = result;
+        text = displayValue(result, cell.numFmt, { locale });
+      } else {
+        text = "";
+      }
+    } else if (value.richText) {
+      text = value.richText.map((part) => part.text ?? "").join("");
+      v = text;
+    } else if (value.error) {
+      t = "e";
+      v = String(value.error);
+      text = String(value.error);
+    } else if (value.hyperlink) {
+      text = String(value.text ?? value.hyperlink);
+      v = text;
+    } else {
+      text = String(cell.text ?? "");
+      v = text;
+    }
+  } else {
+    text = String(cell.text ?? value);
+    v = text;
+  }
+
+  return {
+    v,
+    t,
+    f,
+    text,
+    style: visibleStyle ? style : null,
+  };
+}
+
+/** Partial style patch -> exceljs style assignment. */
+export function applyStylePatch(cell, patch) {
+  if ("b" in patch || "i" in patch || "u" in patch || "fg" in patch) {
+    const font = { ...(cell.font ?? {}) };
+    if ("b" in patch) font.bold = Boolean(patch.b);
+    if ("i" in patch) font.italic = Boolean(patch.i);
+    if ("u" in patch) {
+      if (patch.u) font.underline = true;
+      else delete font.underline;
+    }
+    if ("fg" in patch) {
+      if (patch.fg) font.color = { argb: toArgb(patch.fg) ?? "FF000000" };
+      else delete font.color;
+    }
+    cell.font = font;
+  }
+  if ("bg" in patch) {
+    if (patch.bg) {
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: toArgb(patch.bg) ?? "FFFFFFFF" } };
+    } else {
+      cell.fill = null;
+    }
+  }
+  if ("al" in patch || "va" in patch || "wrap" in patch) {
+    const alignment = { ...(cell.alignment ?? {}) };
+    if ("al" in patch) {
+      if (patch.al) alignment.horizontal = patch.al;
+      else delete alignment.horizontal;
+    }
+    if ("va" in patch) {
+      if (patch.va) alignment.vertical = patch.va;
+      else delete alignment.vertical;
+    }
+    if ("wrap" in patch) alignment.wrapText = Boolean(patch.wrap);
+    cell.alignment = alignment;
+  }
+  if ("nf" in patch) {
+    cell.numFmt = patch.nf ?? null;
+  }
+  return cell;
+}
+
+/** Cell snapshot: JSON value plus the full exceljs style. */
+export function snapshotCell(cell) {
+  return {
+    value: encodeValue(cell.value),
+    style: JSON.parse(JSON.stringify(cell.style ?? {})),
+  };
+}
+
+export function restoreCell(cell, snapshot) {
+  cell.value = decodeValue(snapshot.value);
+  cell.style = snapshot.style ?? {};
+  return cell;
+}
+
+export function parseMergeRef(ref) {
+  try {
+    return a1ToRange(ref);
+  } catch {
+    return null;
+  }
+}

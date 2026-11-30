@@ -1,11 +1,17 @@
 # Experience Memory via pgvec
 
-Loaded by `execute-task` for `component` and `review` flows. Native Pi tools registered under `pgvec_`; call directly.
+Use this protocol only when prior experience can change the implementation:
+the task repeats a previous effort, is a re-review after a bounce, has a
+substantial architectural decision, or the user asks for past project
+learnings. Do not recall memory for routine isolated work. Native Pi tools may
+be registered under `pgvec_`; if unavailable or failing, continue without
+memory. API details live in `../../../ai/references/pgvector-api.md`.
 
-## Architect-ingested memory (architect → workers)
+## Architect-provided context (architect → workers)
 
-The owning architect (frontend-architect / backend-architect) recalls domain
-memory once per task and embeds it in the payload before delegating.
+When a recall is useful, the owning architect makes a focused request and
+passes only relevant results to its workers. Valid architect roles are
+`ui-architect`, `backend-architect`, and `devops-architect`.
 Workers consume it; they never recall (`component.md` step 3 enforces).
 
 ```
@@ -15,28 +21,29 @@ metadata.memory_context = summarize(results)
 metadata.anti_patterns = pgvec_recall_memory({ query:"<main goal> <project>", tag:"anti-pattern", limit:3 })
 ```
 
-Workers read `task.metadata.memory_context` and `task.metadata.anti_patterns`
-verbatim; a missing field means no context was available — proceed without
-memory.
+Workers use `task.metadata.memory_context` and
+`task.metadata.anti_patterns` when supplied. Missing fields mean no relevant
+context was available; proceed using project files as the source of truth.
 
 ## Principles
 
 - Memory is experiential and advisory, never authoritative. `AGENTS.md` on disk is the source of truth.
 - Append-only. Updates via `pgvec_remember` (idempotency_key) or `pgvec_retract_evidence`. Never delete or rewrite.
 - Retract only records your own profile submitted. The owning worker holds task evidence; reviewer owns review evidence.
-- Never block the task on a memory call; on error, continue without context.
+- Never block the task on a memory call; on error or unavailable tools,
+  continue without context.
 - Store compressed structured outcomes, never raw full-source dumps.
 - Write only when the outcome is a reusable lesson: non-obvious approach, pitfall, or reusable decision. Skip routine/mechanical tasks and "passed" verdicts; composing trivial evidence wastes cost. Bounce, explore, design-decision, and feedback writes always write. Rules and docs caches are plain on-disk files, not memory.
 
-## Recall (when batched context is absent)
+## Recall (only when the task meets the criteria above)
 
 - `pgvec_recall_memory({ query:"<concise goal of the work>" })`
 - Short goal-oriented query (e.g. `StyleX tokens + createT i18n pages for <project>`), not a long paste.
 - Filter by record type via `tag`, not tokens in the query: `pgvec_recall_memory({ query:"auth form", tag:"anti-pattern" })`.
 - Response items: `{ evidence_id, context, space_kind }`. Read `context` (≤ 2000 chars); never `content`. The structured prefix is the discriminator: `project:`, `valid_until:`, `type:`.
 - Top results are context hints; high-confidence results still pass validation (lint / test / build) before commit.
-- Anti-pattern recall: `pgvec_recall_memory({ query:"<goal> <project>", tag:"anti-pattern" })`.
-- Exploration anti-patterns: same call, then check content for an exploration flag — decomposition strategies that failed after ≥3 review iterations, do not repeat.
+- Anti-pattern recall: `pgvec_recall_memory({ query:"<goal> <project>", tag:"anti-pattern" })`, only for repeated, bounced, or consequential work where a known failure is relevant.
+- Exploration anti-patterns: use the same focused call after an exploration escalation; do not recall this tag for routine work.
 - On failure or empty results: proceed without context.
 
 ## Remember (after a successful task)

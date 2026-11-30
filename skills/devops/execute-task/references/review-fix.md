@@ -8,11 +8,11 @@ Loaded by `execute-task` for a bounce fix; the same branch is reused.
 
 2. **Read QA findings**
    - Extract issues from the task description / latest comment.
-   - Recall the persisted bounce record too: `pgvec_recall_memory({ query:"<feature> <project>", tag:"review-bounce" })` — match by `task_id`; the `context` holds the issue list.
+   - When pgvec is connected, recall the persisted bounce record: `pgvec_recall_memory({ query:"<feature> <project>", tag:"review-bounce" })` and match by `task_id`. If unavailable, use the findings supplied in the task.
    - If none from either → return "No QA findings in task".
 
 3. **Retract proven-wrong evidence** (best-effort)
-   - If the failing code came from memory recall and the recalled record is wrong → `pgvec_retract_evidence({ evidence_ids:["<evidence_id from recall>"], reason:"<fixed bug>" })`. The recall result supplies the `evidence_id`, so no relationship lookup is needed.
+   - If the failing code came from recalled memory and the record is wrong, retract it when pgvec is connected using its returned `evidence_id`.
 
 4. **Apply fixes**
    - Work in `task.cwd` — the same single worktree.

@@ -39,8 +39,10 @@ skill degrades to "push the tag, CI builds and publishes".
 
 ### 5. Complete
 - Report the release URL.
-- Best-effort: store the verified release pattern in memory
-  (`pgvec_remember`, tag `release-verified`, TTL 90d).
+- Store a release pattern in RAG only when this release exposed a non-obvious,
+  reusable project-specific step. Skip routine releases and proceed if pgvec is
+  unavailable.
+  Tool arguments: `../../ai/references/pgvector-api.md`.
 
 ## Verification
 

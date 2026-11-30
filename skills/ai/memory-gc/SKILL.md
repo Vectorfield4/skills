@@ -5,13 +5,15 @@ description: "Decay and garbage collection for pi-pgvector-api-embeddings memory
 
 # Memory GC
 
+Tool arguments: `../references/pgvector-api.md`.
+
 Decay for pi-pgvector-api-embeddings. Every `remember` call writes `valid_until`; `pgvec_gc` retires expired records server-side against the `valid_until` column вЂ” no content parsing, no per-record candidate recall.
 
 ## TTL policy (written by caller)
 
 | Record type | TTL | Notes |
 |-------------|-----|-------|
-| project meta | never | config and metadata |
+| durable project note | 365 days | Only facts missing from maintained project docs |
 | task outcomes | 90 days | decisions, patterns |
 | design decisions | 90 days | frontend architecture decisions |
 | review verified | 90 days | verified review verdicts |
@@ -43,7 +45,8 @@ Callers write `valid_until` per this policy; this skill never invents TTLs.
 
 ## Caller contract
 
-Run after every push. Do not check the return value; the next call retries.
+Run only after one or more memory writes were attempted. Do not run after every
+push. If pgvec is unavailable, skip collection and continue.
 
 ## Verification
 

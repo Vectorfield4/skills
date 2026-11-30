@@ -9,6 +9,12 @@ Design page architecture for the delegated task string. Stack: Astro 7 (SSG) + R
 
 ## Instructions
 
+0. Use RAG only for repeated, bounced, or consequential project work, or when
+   the user asks for prior experience. Read
+   `../../devops/execute-task/references/rag.md` for the recall protocol. If
+   pgvec is unavailable or recall fails, continue without memory; pass only
+   relevant results in the worker payload.
+
 1. Define the page using Atomic Design:
    - **Organisms** — complex sections (hero, features, social proof, lead capture)
    - **Molecules** — reusable composites (CTA button, feature card, form field)

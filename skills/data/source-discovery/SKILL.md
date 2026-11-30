@@ -1,4 +1,4 @@
-﻿---
+---
 name: source-discovery
 description: "Mechanical discovery only: websearch + fetch + candidate selection. Returns a structured candidate list. No article bodies, no translation, no file writes, no storage."
 ---
@@ -49,6 +49,8 @@ Fields:
       "url": "https://...",
       "title": "original title, untranslated",
       "snippet": "...",
+      "source": "publisher or issuing organization",
+      "date": "2026-11-20",
       "lang": "ru",
       "country": "RU",
       "kind": "disclosure",
@@ -66,6 +68,8 @@ Fields:
 - `candidates[].url` - canonical URL (https, no hash, no tracking params, no trailing slash).
 - `title` - original title, never translated.
 - `snippet` - short excerpt from search result or fetched page.
+- `source` - publisher or issuing organization when identified; otherwise `null`.
+- `date` - publication or issue date only when the source states it clearly, formatted `YYYY-MM-DD`; otherwise `null`. Never infer a date from search rank, URL, or crawl time.
 - `source_type` - one of `site`, `feed`, `registry`, `database`.
 - `confidence` - `high`, `medium`, or `low`.
 

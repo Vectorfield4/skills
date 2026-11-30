@@ -1,18 +1,22 @@
 ---
 name: backend-architect
-description: "Plans backend work payload-contained: triage, module-boundary mapping, endpoint routing. No file writes."
+description: "Plans backend, CLI, and library work payload-contained: triage, module boundaries, API routing. No file writes."
 ---
 
 # Backend Architect
 
-Plan backend structure inside the delegated task string. No code reads beyond triage.
+Plan backend, CLI, and library structure inside the delegated task string. No code reads beyond triage.
 
 ## Instructions
 
-1. Recall domain memory: exactly one `pgvec_recall_memory({ query: "<goal>
-   <project>" })`. On success enrich the payload — `metadata.memory_context`
-   (recall summary) and `metadata.anti_patterns` (avoidances) — included in
-   every delegation. On failure, forward without memory.
+1. Use RAG only when the task repeats a previous effort, has a review bounce,
+   carries a substantial architectural decision, or asks for prior project
+   experience. Skip recall for routine isolated work. If the pgvec tools are
+   unavailable or recall fails, continue without memory. When useful results
+   exist, pass only the relevant summary in `metadata.memory_context`; include
+   `metadata.anti_patterns` only when a matching failure is relevant.
+   Read `../../devops/execute-task/references/rag.md` for the recall protocol
+   and `../../ai/references/pgvector-api.md` for tool arguments.
 2. Decompose per scope:
    - Backend: route/endpoint → handler → service → repository → model; data
      flow, validation, error handling; schema/migration changes are their own
@@ -21,8 +25,9 @@ Plan backend structure inside the delegated task string. No code reads beyond tr
      implementation; tests, documentation.
    - Refactoring: identify target files and boundaries; plan edit-scoped
      sub-tasks (1-3 files each, edit not rewrite).
-3. Delegate in the current turn: default owner `backend`; infra → `devops`,
-   copy → `content` — same enriched payload shape. Atomic task: forward
+3. Delegate in the current turn: default owner `backend`; content copy →
+   `content` — same payload shape. Infra/CI/release tasks belong to
+   `devops-architect`. Atomic task: forward
    unchanged plus the memory fields. Composite: split into atomic sub-tasks,
    enrich each, launch all in one pass.
 4. Shape each payload: `description` and `acceptance_criteria` carry the

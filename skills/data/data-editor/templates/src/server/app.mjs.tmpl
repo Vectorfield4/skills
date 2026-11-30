@@ -1,0 +1,346 @@
+// HTTP layer. node:http only, no framework: one process, a local port,
+// static files from public/ and the shared core from src/core/.
+
+import http from "node:http";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { WorkbookHandle, fileKind } from "./workbook.mjs";
+import { listSpreadsheets, resolveInside, fileInfo } from "./files.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const EDITOR_DIR = path.resolve(HERE, "..", "..");
+const PUBLIC_DIR = path.join(EDITOR_DIR, "public");
+const CORE_DIR = path.join(EDITOR_DIR, "src", "core");
+
+const MAX_JSON_BODY = 16 * 1024 * 1024;
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+  ".txt": "text/plain; charset=utf-8",
+};
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function sendJson(res, status, payload) {
+  const body = Buffer.from(JSON.stringify(payload), "utf8");
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": body.length,
+    "cache-control": "no-store",
+  });
+  res.end(body);
+}
+
+function sendError(res, error) {
+  const status = error instanceof HttpError ? error.status : error?.status === 403 ? 403 : 500;
+  if (status >= 500) console.error("[data-editor]", error);
+  sendJson(res, status, { error: error.message || "internal error" });
+}
+
+async function readBody(req, limit = MAX_JSON_BODY) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw new HttpError(413, "request body is too large");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function readJson(req) {
+  const body = await readBody(req);
+  if (!body.length) return {};
+  try {
+    return JSON.parse(body.toString("utf8"));
+  } catch {
+    throw new HttpError(400, "request body is not valid JSON");
+  }
+}
+
+async function serveFile(res, absolutePath, headers = {}) {
+  let data;
+  try {
+    data = await fs.readFile(absolutePath);
+  } catch {
+    throw new HttpError(404, "file not found");
+  }
+  const ext = path.extname(absolutePath).toLowerCase();
+  res.writeHead(200, {
+    "content-type": MIME[ext] ?? "application/octet-stream",
+    "content-length": data.length,
+    "cache-control": "no-cache",
+    ...headers,
+  });
+  res.end(data);
+}
+
+function safeJoin(baseDir, requestPath) {
+  const decoded = decodeURIComponent(requestPath);
+  const target = path.resolve(baseDir, "." + path.posix.normalize("/" + decoded));
+  const rel = path.relative(baseDir, target);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) throw new HttpError(403, "access denied");
+  return target;
+}
+
+/** Wraps an expected input error from a workbook call into a 400 or its own status. */
+function userError(error) {
+  if (error instanceof HttpError) return error;
+  const status = Number(error?.status);
+  if (Number.isInteger(status) && status >= 400 && status < 600) return new HttpError(status, error.message);
+  return new HttpError(400, error.message || "bad request");
+}
+
+export function createDataEditorServer({ config }) {
+  const workspaceRoot = path.resolve(EDITOR_DIR, config.workspace);
+  let active = null;
+
+  const handleOptions = {
+    locale: config.locale,
+    maxUndo: config.max_undo,
+    backup: config.backup,
+  };
+
+  function assertWritable() {
+    if (config.read_only) throw new HttpError(403, "the editor is read-only (data-editor.yaml)");
+  }
+
+  function requireWorkbook() {
+    if (!active) throw new HttpError(404, "no workbook is open");
+    return active;
+  }
+
+  function meta(extra = {}) {
+    return {
+      workbook: active ? active.toMeta() : null,
+      config: {
+        title: config.title,
+        author: config.author,
+        locale: config.locale,
+        readOnly: config.read_only,
+        workspace: workspaceRoot,
+      },
+      ...extra,
+    };
+  }
+
+  async function openFromPath(relativePath) {
+    const absolute = resolveInside(workspaceRoot, relativePath);
+    if (!fileKind(absolute)) throw new HttpError(400, "open a .xlsx, .xlsm, .csv or .tsv file");
+    const info = await fileInfo(absolute);
+    active = await WorkbookHandle.open(absolute, handleOptions);
+    return meta({ file: { path: relativePath.split(path.sep).join("/"), ...info } });
+  }
+
+  const routes = [];
+  const route = (method, pattern, handler) => routes.push({ method, pattern, handler });
+
+  route("GET", /^\/api\/health$/, () => ({
+    ok: true,
+    title: config.title,
+    workspace: workspaceRoot,
+    readOnly: config.read_only,
+    open: Boolean(active),
+  }));
+
+  route("GET", /^\/api\/config$/, () => meta());
+
+  route("GET", /^\/api\/files$/, async () => ({ files: await listSpreadsheets(workspaceRoot) }));
+
+  route("POST", /^\/api\/open$/, async (req) => {
+    const body = await readJson(req);
+    if (!body?.path) throw new HttpError(400, "path is required");
+    try {
+      return await openFromPath(body.path);
+    } catch (error) {
+      throw userError(error);
+    }
+  });
+
+  route("POST", /^\/api\/close$/, () => {
+    active = null;
+    return meta();
+  });
+
+  route("GET", /^\/api\/sheets\/(.+)$/, (req, m) => {
+    const workbook = requireWorkbook();
+    const name = decodeURIComponent(m[1]);
+    try {
+      return { sheet: workbook.sheetModel(name), meta: workbook.toMeta() };
+    } catch (error) {
+      throw userError(error);
+    }
+  });
+
+  route("PATCH", /^\/api\/sheets\/(.+)$/, async (req, m) => {
+    assertWritable();
+    const workbook = requireWorkbook();
+    const name = decodeURIComponent(m[1]);
+    const payload = await readJson(req);
+    if (!Array.isArray(payload?.ops)) throw new HttpError(400, "ops must be an array");
+    try {
+      const result = workbook.applyOps(name, payload.ops, payload.label ?? null);
+      return { ...result, meta: workbook.toMeta() };
+    } catch (error) {
+      throw userError(error);
+    }
+  });
+
+  route("POST", /^\/api\/undo$/, () => {
+    assertWritable();
+    const workbook = requireWorkbook();
+    return { ...workbook.undo(), meta: workbook.toMeta() };
+  });
+
+  route("POST", /^\/api\/redo$/, () => {
+    assertWritable();
+    const workbook = requireWorkbook();
+    return { ...workbook.redo(), meta: workbook.toMeta() };
+  });
+
+  route("POST", /^\/api\/sheets$/, async (req) => {
+    assertWritable();
+    const workbook = requireWorkbook();
+    const body = await readJson(req);
+    try {
+      return { sheet: workbook.addSheet(body?.name), meta: workbook.toMeta() };
+    } catch (error) {
+      throw userError(error);
+    }
+  });
+
+  route("DELETE", /^\/api\/sheets\/(.+)$/, (req, m) => {
+    assertWritable();
+    const workbook = requireWorkbook();
+    try {
+      const result = workbook.deleteSheet(decodeURIComponent(m[1]));
+      return { ...result, meta: workbook.toMeta() };
+    } catch (error) {
+      throw userError(error);
+    }
+  });
+
+  route("POST", /^\/api\/sheets\/(.+)\/rename$/, async (req, m) => {
+    assertWritable();
+    const workbook = requireWorkbook();
+    const body = await readJson(req);
+    try {
+      const sheet = workbook.renameSheet(decodeURIComponent(m[1]), body?.name);
+      return { sheet, meta: workbook.toMeta() };
+    } catch (error) {
+      throw userError(error);
+    }
+  });
+
+  route("POST", /^\/api\/import-csv$/, async (req) => {
+    assertWritable();
+    const workbook = requireWorkbook();
+    const body = await readJson(req);
+    if (!body?.text) throw new HttpError(400, "text is required");
+    try {
+      return { sheet: workbook.importCsvAsSheet(body?.name, body.text), meta: workbook.toMeta() };
+    } catch (error) {
+      throw userError(error);
+    }
+  });
+
+  route("POST", /^\/api\/save$/, async (req) => {
+    assertWritable();
+    const workbook = requireWorkbook();
+    const body = await readJson(req);
+    let target = workbook.filePath;
+    if (body?.path) target = resolveInside(workspaceRoot, body.path);
+    if (!target) throw new HttpError(400, "the workbook has no path yet: pass path");
+    try {
+      const saved = await workbook.save(target);
+      return { saved, meta: workbook.toMeta() };
+    } catch (error) {
+      throw userError(error);
+    }
+  });
+
+  route("GET", /^\/api\/export$/, async (_req, _m, url) => {
+    const workbook = requireWorkbook();
+    const format = (url.searchParams.get("format") || "xlsx").toLowerCase();
+    const base = path.basename(workbook.name, path.extname(workbook.name));
+
+    if (format === "csv") {
+      const sheetName = url.searchParams.get("sheet") || workbook.workbook.worksheets[0].name;
+      const text = workbook.csv(sheetName, { delimiter: url.searchParams.get("delimiter") || "," });
+      return {
+        __binary: Buffer.from(text, "utf8"),
+        contentType: "text/csv; charset=utf-8",
+        fileName: `${base}-${sheetName}.csv`,
+      };
+    }
+    if (format === "xlsx") {
+      return {
+        __binary: Buffer.from(await workbook.toBuffer()),
+        contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        fileName: `${base}.xlsx`,
+      };
+    }
+    throw new HttpError(400, `unknown format: ${format}`);
+  });
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, `http://${req.headers.host ?? "localhost"}`);
+    const pathname = url.pathname;
+
+    try {
+      if (pathname.startsWith("/api/")) {
+        for (const entry of routes) {
+          if (entry.method !== req.method) continue;
+          const match = entry.pattern.exec(pathname);
+          if (!match) continue;
+          const result = await entry.handler(req, match, url);
+          if (result?.__binary) {
+            res.writeHead(200, {
+              "content-type": result.contentType,
+              "content-length": result.__binary.length,
+              "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(result.fileName)}`,
+            });
+            res.end(result.__binary);
+            return;
+          }
+          sendJson(res, 200, result ?? { ok: true });
+          return;
+        }
+        throw new HttpError(404, `unknown API route: ${req.method} ${pathname}`);
+      }
+
+      if (pathname === "/" || pathname === "/index.html") {
+        await serveFile(res, path.join(PUBLIC_DIR, "index.html"));
+        return;
+      }
+      if (pathname.startsWith("/core/")) {
+        await serveFile(res, safeJoin(CORE_DIR, pathname.slice("/core/".length)));
+        return;
+      }
+      await serveFile(res, safeJoin(PUBLIC_DIR, pathname));
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  server.on("clientError", (_error, socket) => {
+    if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\n\r\n");
+  });
+
+  return { server, workspaceRoot, get active() { return active; }, openFromPath };
+}

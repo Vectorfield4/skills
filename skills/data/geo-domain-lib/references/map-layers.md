@@ -166,7 +166,7 @@ number of metres at the region's latitude.
 ## Basemap layer
 
 The optional raster underlay sits below every vector layer. It is a Web Mercator mosaic described by
-`public/map/basemap.json`; `basemap.ts` projects its bbox with the same function as districts, so it
+`public/map/<group>/basemap.json`; `basemap.ts` projects that group's bbox with the same function as districts, so it
 aligns at any size.
 
 Rules:

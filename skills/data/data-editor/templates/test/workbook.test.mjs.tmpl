@@ -1,0 +1,74 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+import ExcelJS from "exceljs";
+
+import { WorkbookHandle } from "../src/server/workbook.mjs";
+
+async function sampleFile(dir) {
+  const file = path.join(dir, "sample.xlsx");
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("Data");
+  sheet.getCell("A1").value = "Company";
+  sheet.getCell("B1").value = 2;
+  sheet.getCell("B1").numFmt = "0.00";
+  sheet.getCell("A3").value = "merged";
+  sheet.mergeCells("A3:C3");
+  await workbook.xlsx.writeFile(file);
+  return file;
+}
+
+test("open, edit, undo and reopen keep values and merges", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "data-editor-"));
+  try {
+    const file = await sampleFile(dir);
+    const handle = await WorkbookHandle.open(file, { locale: "en" });
+    let model = handle.sheetModel("Data");
+    assert.equal(model.cells["0:0"].text, "Company");
+    assert.equal(model.cells["0:1"].text, "2.00");
+    assert.deepEqual(model.merges, ["A3:C3"]);
+
+    handle.applyOps("Data", [{ op: "setCells", cells: [{ r: 1, c: 1, v: 41, t: "n" }] }], "edit");
+    handle.applyOps("Data", [{ op: "setCells", cells: [{ r: 1, c: 1, v: 42, t: "n" }] }], "edit");
+    assert.equal(handle.sheetModel("Data").cells["1:1"].v, 42);
+
+    handle.undo();
+    assert.equal(handle.sheetModel("Data").cells["1:1"].v, 41);
+    handle.redo();
+    assert.equal(handle.sheetModel("Data").cells["1:1"].v, 42);
+
+    handle.applyOps("Data", [{ op: "insertRows", at: 2, count: 1 }], "insert row");
+    assert.deepEqual(handle.sheetModel("Data").merges, ["A4:C4"]);
+    handle.undo();
+    assert.deepEqual(handle.sheetModel("Data").merges, ["A3:C3"]);
+
+    const saved = await handle.save();
+    assert.ok(saved.bytes > 0);
+    const again = await WorkbookHandle.open(file);
+    const reopened = again.sheetModel("Data");
+    assert.equal(reopened.cells["1:1"].v, 42);
+    assert.deepEqual(reopened.merges, ["A3:C3"]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("style ops reach exceljs and survive a save", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "data-editor-"));
+  try {
+    const file = await sampleFile(dir);
+    const handle = await WorkbookHandle.open(file, { locale: "en" });
+    handle.applyOps("Data", [{ op: "style", range: { r0: 0, c0: 0, r1: 0, c1: 1 }, style: { b: true, bg: "#fff3cd" } }], "style");
+    await handle.save();
+
+    const reopened = await WorkbookHandle.open(file);
+    const style = reopened.sheetModel("Data").cells["0:0"].style;
+    assert.equal(style.b, true);
+    assert.equal(style.bg, "#fff3cd");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

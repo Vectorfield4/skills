@@ -64,8 +64,8 @@ node --check <script>
 and in both repos:
 
 ```bash
-npm test          # D:\docs\GitHub\skills
-npm run lint      # D:\docs\GitHub\hellorobot
+npm test          # run from the central skills repository root
+npm run lint      # run from the hellorobot project root
 npm test
 ```
 

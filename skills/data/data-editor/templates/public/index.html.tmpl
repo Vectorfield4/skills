@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="{{LOCALE_HTML}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="author" content="{{AUTHOR}}">
+  <title>{{TITLE}}</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <strong id="title">{{TITLE}}</strong>
+      <span id="file-name" class="file-name"></span>
+      <span id="dirty" class="dirty" hidden></span>
+    </div>
+
+    <div class="toolbar" role="toolbar" aria-label="Formatting">
+      <button id="open" data-i18n-title="open" title="Open">📂</button>
+      <button id="save" data-i18n-title="save" title="Save">💾</button>
+      <button id="download" data-i18n-title="download" title="Download xlsx">⬇</button>
+      <span class="sep"></span>
+      <button id="undo" data-i18n-title="undo" title="Undo">↶</button>
+      <button id="redo" data-i18n-title="redo" title="Redo">↷</button>
+      <span class="sep"></span>
+      <button id="bold" data-i18n-title="bold" title="Bold"><b>B</b></button>
+      <button id="italic" data-i18n-title="italic" title="Italic"><i>I</i></button>
+      <button id="underline" data-i18n-title="underline" title="Underline"><u>U</u></button>
+      <button id="wrap" data-i18n-title="wrap" title="Wrap">↵</button>
+      <span class="sep"></span>
+      <button id="align-left" data-i18n-title="alignLeft" title="Align left">⯇</button>
+      <button id="align-center" data-i18n-title="alignCenter" title="Align center">≡</button>
+      <button id="align-right" data-i18n-title="alignRight" title="Align right">⯈</button>
+      <span class="sep"></span>
+      <label class="color" data-i18n-title="fill" title="Fill"><input id="fill" type="color" value="#fff3cd"><span>A</span></label>
+      <label class="color" data-i18n-title="textColor" title="Text color"><input id="text-color" type="color" value="#c0392b"><span>A</span></label>
+      <select id="number-format" data-i18n-title="numberFormat" title="Number format">
+        <option value="">General</option>
+        <option value="0">0</option>
+        <option value="0.00">0.00</option>
+        <option value="#,##0">#,##0</option>
+        <option value="#,##0.00">#,##0.00</option>
+        <option value="0%">0%</option>
+        <option value="0.00%">0.00%</option>
+        <option value="dd.mm.yyyy">dd.mm.yyyy</option>
+        <option value="hh:mm">hh:mm</option>
+      </select>
+      <span class="sep"></span>
+      <button id="merge" data-i18n-title="merge" title="Merge">⛶</button>
+      <button id="unmerge" data-i18n-title="unmerge" title="Unmerge">⛶̸</button>
+      <span class="sep"></span>
+      <button id="insert-row" data-i18n-title="insertRow" title="Insert row">+R</button>
+      <button id="delete-row" data-i18n-title="deleteRow" title="Delete row">−R</button>
+      <button id="insert-col" data-i18n-title="insertCol" title="Insert column">+C</button>
+      <button id="delete-col" data-i18n-title="deleteCol" title="Delete column">−C</button>
+    </div>
+  </header>
+
+  <div class="formula-bar">
+    <span id="address" class="address">A1</span>
+    <input id="formula" class="formula" spellcheck="false" autocomplete="off" aria-label="Cell value">
+  </div>
+
+  <main class="sheet-view" id="sheet-view">
+    <div id="corner" class="corner"></div>
+    <div id="col-head" class="col-head"><div id="col-head-inner" class="col-head-inner"></div></div>
+    <div id="row-head" class="row-head"><div id="row-head-inner" class="row-head-inner"></div></div>
+    <div id="grid-scroll" class="grid-scroll" tabindex="0">
+      <div id="grid-canvas" class="grid-canvas">
+        <div id="selection" class="selection" hidden></div>
+        <div id="active-cell" class="active-cell" hidden></div>
+        <input id="cell-input" class="cell-input" hidden spellcheck="false" autocomplete="off">
+      </div>
+    </div>
+    <div id="empty-state" class="empty-state" hidden>
+      <h2 data-i18n="noFile">No workbook open</h2>
+      <p data-i18n="pickFile">Pick a spreadsheet from the workspace.</p>
+      <div id="file-list" class="file-list"></div>
+    </div>
+  </main>
+
+  <footer class="statusbar">
+    <span id="status-address">A1</span>
+    <span id="status-stats"></span>
+    <span class="grow"></span>
+    <span id="status-author"></span>
+    <span id="status-mode"></span>
+  </footer>
+
+  <div id="tabs" class="tabs" hidden></div>
+  <div id="toast" class="toast" hidden></div>
+
+  <dialog id="open-dialog" class="dialog">
+    <form method="dialog">
+      <header>
+        <strong data-i18n="open">Open</strong>
+        <button value="cancel" class="ghost" aria-label="Close">×</button>
+      </header>
+      <div id="dialog-files" class="file-list"></div>
+      <footer>
+        <button id="refresh-files" type="button" data-i18n="refresh">Refresh</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <script type="module" src="/app.mjs"></script>
+</body>
+</html>

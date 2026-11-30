@@ -29,10 +29,10 @@ node scripts/find-osm-region.mjs --name "Ленинградская област
 ```
 
 The script asks Nominatim, keeps every candidate, then loads tags for the relation candidates in
-one Overpass call. `recommended_area_id` is the `admin_level=4` relation with `area_id = 3600000000 + osm_id`.
+one Overpass call. `recommended_osm_id` is the OSM relation id. `recommended_area_id` is the Overpass area id, equal to `3600000000 + osm_id`.
 If no admin relation is found, the script exits 1 and lists the candidates.
 
-2. Probe the sources:
+2. Probe the sources. For a new region without a source registry, pass each candidate URL with `--url` and pass `recommended_osm_id` to `--overpass-area`. That flag expects the OSM relation id, not the derived Overpass area id.
 
 ```bash
 node scripts/probe-sources.mjs \
@@ -83,6 +83,6 @@ it also counts springs, lakes and `admin_level=6` boundaries. If every URL fails
 
 ## Validation
 
-- `recommended_area_id` is numeric and the relation is the region, not a district.
+- `recommended_osm_id` is the numeric relation id of the region, not a district. `recommended_area_id` is the derived Overpass area id.
 - Every probed source has `ok`, `status` and `elapsed_ms`.
 - The report is written only when `--out` is passed.

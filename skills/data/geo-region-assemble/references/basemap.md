@@ -30,14 +30,15 @@ dependency:
 ```bash
 npm run basemap
 # or
-node scripts/build-basemap.mjs --region leningrad-oblast --zoom 9 --width 2400 --quality 72
+node scripts/build-basemap.mjs --name sankt-peterburg-i-oblast --region saint-petersburg,leningrad-oblast --zoom 9 --width 2400 --quality 72
 ```
 
 Flags:
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--region` | `leningrad-oblast` | folder under `geo/` used for the bbox |
+| `--name` | required | map-group slug; it selects `public/map/<group>/` |
+| `--region` | required | comma-separated region slugs used for the group bbox |
 | `--zoom` | `9` | source tile zoom |
 | `--width` | `2400` | output width in pixels |
 | `--quality` | `72` | WebP quality |
@@ -50,8 +51,8 @@ Flags:
 The builder downloads roughly 140 tiles at z9, assembles them in Web Mercator, lightens and
 desaturates the mosaic, and writes:
 
-- `public/map/basemap.webp`, about 150 to 250 KB;
-- `public/map/basemap.json` with `href`, `bbox`, size, source, license and attribution.
+- `public/map/<group>/basemap.webp`, about 150 to 250 KB;
+- `public/map/<group>/basemap.json` with `href`, `bbox`, size, source, license and attribution.
 
 Tiles are not stored in the repository.
 
@@ -90,5 +91,5 @@ renders a small link in the bottom right corner.
 
 ## Refresh
 
-Run `npm run basemap` when the region bbox changes or when a newer licensed layer becomes available.
+Run `npm run basemap -- --name <group> --region <region,...>` when a member region boundary changes or the licensed imagery changes. Rebuild the full group's raster from the union of its regions.
 The script downloads tiles every run; there is no cache. Keep the output WebP under about 500 KB.

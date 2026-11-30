@@ -47,7 +47,7 @@ node lib/prose/eval.mjs
 
 The review CLIs run from the content project (`articles/`, `src/entities/...`);
 `eval.mjs`, `calibrate.mjs` and the calibration fixtures belong to the skills
-repo, so run those from `D:\docs\GitHub\skills`.
+repo. Run them from the central skills repository root.
 
 - `--advisory` forces exit 0 even with candidates; without it the CLI exits 1
   when candidates exist (so `publish.mjs --jev` can gate on it).

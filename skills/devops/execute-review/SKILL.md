@@ -36,18 +36,13 @@ The task arrives as a **JSON string** — parse it as `task` and read fields via
 ### 1. Load context
 Read project rules from disk: `/workspace/<project>/AGENTS.md` and `/workspace/<project>/SOUL.md` (if present). The disk files are the source of truth. `task.rules_hash` is informational only.
 
-Recall past anti-patterns:
-`pgvec_recall_memory({ query:"<feature summary> <project>", tag:"anti-pattern" })`. If recalled, these are known failures — use a different approach.
-
-If this is a re-review (the branch was bounced before), recall the prior bounce
-findings so you check the **fix delta** against them instead of re-scoring from
-scratch:
-`pgvec_recall_memory({ query:"<feature summary> <project>", tag:"review-bounce" })`.
-Match by `task_id`. If a prior record exists, verify each prior finding is
-resolved in the new diff, then score only what changed.
-
-If `exploration_triggered == true` in `task.metadata`, also recall exploration anti-patterns:
-`pgvec_recall_memory({ query:"<feature summary> <project>", tag:"anti-pattern" })` and avoid repeating the same approach.
+Use RAG only when relevant: for a re-review (`review_iterations > 0`), recall
+the `review-bounce` record and check the fix delta by `task_id`; for a repeated,
+exploration-triggered, or substantial architectural task, recall matching
+`anti-pattern` records. Do not recall on a routine first-pass review. If pgvec
+is unavailable or a recall fails, review from the task findings and project
+files without blocking.
+For tool argument details, read `../../ai/references/pgvector-api.md`.
 
 ### 2. (No CI wait needed)
 The branch is local-only, so no CI runs on it. Skip `gh run` polling; local
@@ -112,7 +107,7 @@ note only.
 - `score < SCORE_NEEDS_FIXES` → `decision: bounce`, store anti-pattern
 - `task.metadata.review_iterations >= 3` and the same kind of issue keeps appearing → `decision: explore` (see step 7)
 
-### 5.5. Persist bounce findings (on any `bounce`)
+### 5.5. Persist bounce findings (on any `bounce`, when pgvec is available)
 Record the exact failure reasons so a re-review checks the fix delta, not a
 cold re-score:
 ```

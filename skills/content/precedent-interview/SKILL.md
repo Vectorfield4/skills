@@ -35,14 +35,14 @@ node scripts/questionnaire.mjs \
   --slug cv-acceptance-control \
   --title "CV-приёмка квартир у субподрядчика" \
   --out data/content/precedent-questionnaire.yaml \
-  [--project D:\docs\GitHub\login-ai] \
+  [--project <project-root>] \
   [--format yaml|md|both] [--force]
 ```
 
 - `--slug` is required and must be kebab-case. It becomes the page slug.
 - `--out` defaults to `data/<domain>/precedent-questionnaire.yaml`, where
   `<domain>` is the first segment of `--type` (`content` by default).
-- `--project` reads `src/shared/i18n/ru/audiences.ts` and the fixture
+- `--project <project-root>` must point to the actual project checkout. It reads `src/shared/i18n/ru/audiences.ts` and the fixture
   directories and prints the allowed slugs and audience keys as a comment
   block. A stale or missing project is a warning, not a stopped run.
 - A file that already has content is refused unless `--force` is passed.
@@ -52,7 +52,7 @@ node scripts/questionnaire.mjs \
 ```bash
 node scripts/check-answers.mjs \
   --answers data/content/precedent-questionnaire.yaml \
-  [--project D:\docs\GitHub\login-ai] [--strict] [--pretty]
+  [--project <project-root>] [--strict] [--pretty]
 ```
 
 The generic reader is also available for any other consumer:

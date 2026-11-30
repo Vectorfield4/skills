@@ -74,7 +74,11 @@ export async function run(argv = process.argv.slice(2)) {
 
   let candidates;
   try {
-    candidates = JSON.parse(readFileSync(resolve(flags.file), "utf8"));
+    const parsed = JSON.parse(readFileSync(resolve(flags.file), "utf8"));
+    candidates = Array.isArray(parsed) ? parsed : parsed?.candidates ?? parsed?.items ?? parsed?.results;
+    if (!Array.isArray(candidates)) {
+      throw new TypeError("Expected a JSON array or an object with a candidates, items, or results array");
+    }
   } catch (error) {
     process.stderr.write(`${error?.message ?? error}\n`);
     process.exitCode = 1;

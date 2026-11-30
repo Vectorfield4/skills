@@ -1,6 +1,6 @@
 # Assembly pipeline
 
-Seven stages, fixed order. `scripts/assemble.mjs` runs stages 1 to 7 in sequence and prints one JSON
+Eight data stages, then two validation stages, in fixed order. `scripts/assemble.mjs` runs stages 1 to 7 in sequence and prints one JSON
 manifest; every stage is also a standalone script with its own `--help`, so read that or the usage
 block in the file when a flag is unclear.
 
@@ -74,7 +74,15 @@ Output: `sea.geojson`, one MultiPolygon feature with `kind: "sea"`, `Public doma
 Earth source. Rings are rounded to five decimals and simplified at `--tolerance` degrees
 (default 0.002). The file stays small: the sea is a backdrop, not a coastline dataset.
 
-## 6. Index
+## 6. Roads
+
+`scripts/fetch-roads.mjs` queries OSM highway ways, simplifies them by tier and writes the decorative `roads.geojson` layer.
+
+Input: region slug and OSM relation id.
+
+Output: one merged line collection per road tier. A missing roads layer is allowed by the project loader.
+
+## 7. Index
 
 `scripts/build-index.mjs` reads district folders, boundaries and both spring layers. It recomputes
 `springs_count`, `osm_springs_count`, paths, bbox and centroid of curated springs, and the boundary
@@ -87,7 +95,7 @@ Failure: a missing folder or file stops the script. The index is not partially w
 
 Output: `index.geojson`.
 
-## 7. Contract validation
+## 8. Contract validation
 
 `scripts/validate-region.mjs` checks every file against `formats.md`: collection counts, unique ids,
 required properties, coordinate ranges, layer separation, ring closure, ODbL strings, source
@@ -95,7 +103,7 @@ records.
 
 Exit 0 means no errors. Warnings do not fail the run.
 
-## 8. Domain check
+## 9. Domain check
 
 `scripts/check-domain.mjs` from the `geo-domain-lib` skill verifies that the project's TypeScript
 domain still exposes the modules and props that consume this data.
@@ -107,9 +115,7 @@ Both checks run after the data stages. A failure here is a contract break, not a
 Refresh an existing region: run stages 1 to 8 with the region slug and area id. Curated files are
 untouched.
 
-Bootstrap a region: create folders and `area.md` files first, provide `districts.json`, generate
-boundaries and OSM layers, then index. Curated `springs.geojson` must exist before stage 4, even if
-it is an empty FeatureCollection.
+Bootstrap a region with the procedure in the geo-region-assemble skill, review `districts.json`, then generate boundaries. `geo-spring-catalog` writes the profiles, source registry and curated spring files before the assembly entry builds OSM layers and the index.
 
 ## Agent run
 

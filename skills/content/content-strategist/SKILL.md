@@ -9,7 +9,7 @@ Writes a structured content plan based on the narrative. Every block must pass a
 
 ## Instructions
 
-1. Load prose quality rules from `devops/execute-task/references/prose-quality.md`.
+1. Load prose quality rules from `../../devops/execute-task/references/prose-quality.md`.
 2. Use the established voice profile (from the narrative).
 3. Create content plan with blocks:
    - **H1**: Specific outcome + clear audience

@@ -18,7 +18,7 @@ rendering contract.
 | `types.ts` | `Spring`, `OsmSpring`, `Lake`, `Sea`, `Road`, `RoadTier`, `District`, `Region`, `MapPoint`, `Locality`, geometry types |
 | `load.ts` | reads `geo/` at build time, validates counts, caches regions, assigns lakes to districts, loads sea/roads backdrop, derives localities |
 | `contains.ts` | bbox, point in ring, point in geometry, sampled points for lake overlap |
-| `basemap.ts` | reads `public/map/basemap.json` and places the raster on the map projection |
+| `basemap.ts` | reads `public/map/<group>/basemap.json` and places that group's raster on the map projection |
 | `dedupe.ts` | drops duplicate curated/OSM springs by distance and naming rules |
 | `district-labels.ts` | places district labels and avoids collisions |
 | `label.ts` | geometry area and label point helpers |

@@ -103,7 +103,7 @@ const loadMapping = (existing, districtsFile) => {
       const name = row.name ?? row.district;
       const slug = row.slug ?? row.district_slug;
       if (!name || !slug) throw new Error("every district needs name and slug");
-      add(name, { name, slug, type: row.type ?? row.district_type, subject: row.subject ?? row.admin_subject });
+      add(name, { name, slug, type: row.type ?? row.district_type, subject: row.subject ?? row.admin_subject, omitFromCatalog: row.omit_from_catalog === true });
     }
   }
 
@@ -163,6 +163,10 @@ out body geom;`;
     const mapped = names.map((candidate) => mapping(candidate)).find(Boolean) ?? null;
     if (!mapped) {
       missingMapping.push(name);
+      continue;
+    }
+    if (mapped.omitFromCatalog) {
+      skipped.push(`${name}: explicitly excluded from the catalog hierarchy`);
       continue;
     }
 

@@ -5,8 +5,7 @@ description: "Assembles or refreshes the geo region dataset: OSM district bounda
 
 # Geo region assemble
 
-Builds the files under `geo/<region>/` from OpenStreetMap and the district folders. It refreshes
-generated layers and the index. It never invents curated springs and never edits prose.
+Builds generated map layers under `geo/<region>/`. `geo-spring-catalog` owns the source registry, Markdown profiles and curated spring records. Keep those inputs separate from generated OSM and map geometry.
 
 The whole chain runs through one entry point, from the project root. A human and the
 `data-geo-region` / `data-geo-assembler` agent call the same command: it runs the stages in order,
@@ -35,7 +34,7 @@ Do not reorder these stages. Each one reads the output of the previous stage.
 | 8 | `index` | `scripts/build-index.mjs` | `geo/<region>/index.geojson` |
 | 9 | `validate` | `scripts/validate-region.mjs` | stdout report only |
 | 10 | `domain` | resolved by the entry (`check-domain.mjs` from `geo-domain-lib`) | nothing |
-| optional | `basemap` | `npm run basemap` in the project | `public/map/basemap.webp` and `.json` |
+| optional | `basemap` | `npm run basemap -- --name <group> --region <region,...>` in the project | `public/map/<group>/basemap*.webp` and `basemap.json` |
 
 `scout` and `domain` are carried out by the entry itself, not spawned as separate stages of this
 folder, and neither writes a file: `scout` fills `area` into the manifest, `domain` reports on stdout.
@@ -115,16 +114,11 @@ rebuild everything with `--fresh`.
 
 ## Bootstrap a new region
 
-1. Create `geo/<region>/area.md` and one folder per district with `area.md` and `springs.geojson`.
-2. Create `geo/<region>/districts.json` with `name`, `slug`, `type` and `subject` for every district.
-   The format is in `references/formats.md`; a district outside the region relation also carries
-   `outside_region_area: true` and the top-level `bbox` feeds the `osm-springs` stage.
-3. Run the boundaries stage through the entry:
-   `npm run --silent geo:region -- --region <region> --stages boundaries --districts geo/<region>/districts.json --region-name "..."`.
-   A new region with districts but no `index.geojson` stops with `needs_districts` and exit 0; that
-   is the expected first result, not a failure.
-4. Curated `springs.geojson` is written by a human or a separate catalog skill. Do not generate it
-   from OSM.
+1. Create the skeleton with `node scripts/bootstrap-region.mjs --region <region>`. It writes Markdown placeholders and empty curated collections. Replace every TODO before building the site.
+2. Use `geo-source-search` to identify and probe the region relation and data sources. For a new region, provide a reviewed `districts.json` mapping with `name`, `slug`, and type for every OSM district.
+3. Run the `outline` and `boundaries` stages. If the OSM response contains unmapped names, add the reviewed mappings and rerun. Do not write guessed boundaries or slugs.
+4. Run `geo-spring-catalog` to write the vetted source registry, region and district profiles, and curated `springs.geojson` files. It keeps curated facts separate from OSM.
+5. Run this assembly entry for OSM springs, lakes, sea, roads, index and validation.
 
 The index is the mapping source for later refreshes.
 
@@ -170,7 +164,7 @@ The index is the mapping source for later refreshes.
   Never merge them or copy chemistry into the OSM layer.
 - `roads.geojson` is a decorative layer from OSM highways. It never carries per-road properties and
   never mixes with spring layers. A missing file is allowed.
-- Do not edit `area.md`, `authoritative-sources.json` or curated `springs.geojson` in this pipeline.
+- This pipeline edits generated layers only. Use `geo-spring-catalog` for profiles, the source registry and curated `springs.geojson`.
 - Keep ODbL attribution on boundaries, OSM springs and lakes.
 - The sea layer is Natural Earth 1:10m Ocean, public domain. Keep its `source` and `license` fields
   and the attribution on the maps. Do not mix it with the OSM lake layer.
@@ -196,8 +190,7 @@ tiles. Run it from the project root:
 npm run basemap
 ```
 
-It writes `public/map/basemap.webp` and `public/map/basemap.json`. It is never part of the
-network assembly manifest.
+It writes variants under `public/map/<group>/`, including `basemap.json`. Pass the group slug as `--name` and all regions in that map group as a comma-separated `--region` value. It is never part of the network assembly manifest.
 
 ## Validation
 

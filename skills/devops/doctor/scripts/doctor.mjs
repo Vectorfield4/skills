@@ -89,6 +89,38 @@ function check(ok, message) {
   if (!ok) failures.push(message);
 }
 
+/** Validate metadata on every skill, not only the small set of critical mounts. */
+function checkSkillFrontmatter() {
+  const names = new Map();
+  const visit = (directory) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        visit(path);
+        continue;
+      }
+      if (entry.name !== "SKILL.md") continue;
+
+      const relative = path.slice(ROOT.length + 1).replaceAll(sep, "/");
+      const text = readFileSync(path, "utf8");
+      const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+      if (!match) {
+        check(false, `${relative}: missing or malformed YAML frontmatter`);
+        continue;
+      }
+      const name = match[1].match(/^name:\s*([a-z0-9]+(?:-[a-z0-9]+)*)\s*$/m)?.[1];
+      const description = match[1].match(/^description:\s*(\S.*)$/m)?.[1];
+      check(Boolean(name), `${relative}: ${name ? `name ${name}` : "missing kebab-case name"}`);
+      check(Boolean(description), `${relative}: ${description ? "description present" : "missing description"}`);
+      if (!name) continue;
+      if (names.has(name)) check(false, `${relative}: duplicate name ${name} also used by ${names.get(name)}`);
+      else names.set(name, relative);
+    }
+  };
+
+  visit(join(ROOT, "skills"));
+}
+
 /** Compare the mount target with the expected directory in this repo. */
 function mountStatus(name) {
   const link = join(CONFIG_DIR, name);
@@ -463,6 +495,7 @@ const target = project ? resolve(project) : process.cwd();
 
 check(existsSync(join(ROOT, "skills")), `${ROOT}: skills directory exists`);
 check(existsSync(join(ROOT, "agent")), `${ROOT}: agent directory exists`);
+checkSkillFrontmatter();
 
 for (const name of ["skills", "agent"]) {
   const status = mountStatus(name);

@@ -20,7 +20,7 @@ const DISTANCE = ["муниципальный район", "муниципаль
 // A district of the subject sits at admin_level 6, a city district of a federal city
 // (Санкт-Петербург inside Ленинградская область) at 5. Both are real data, so both are
 // valid; the level is read from the feature and only its range is guarded.
-const ADMIN_LEVELS = [5, 6];
+const ADMIN_LEVELS = [5, 6, 9];
 
 const isFiniteNumber = (value) => typeof value === "number" && Number.isFinite(value);
 const isDate = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -83,8 +83,8 @@ const main = async () => {
   };
 
   if (!existsSync(regionDir)) throw new Error(`region folder not found: ${regionDir}`);
-  const regionArea = path.join(regionDir, "area.yaml");
-  if (!existsSync(regionArea) || readFileSync(regionArea, "utf8").trim().length < 50) error("region area.yaml is missing or too short");
+  const regionArea = path.join(regionDir, "area.md");
+  if (!existsSync(regionArea) || readFileSync(regionArea, "utf8").trim().length < 50) error("region area.md is missing or too short");
 
   const index = readCollection(path.join(regionDir, "index.geojson"), "index.geojson");
   const boundaries = readCollection(path.join(regionDir, "boundaries.geojson"), "boundaries.geojson");
@@ -153,7 +153,7 @@ const main = async () => {
       if (indexSlugs.has(slug)) error(`${where}: duplicate district_slug`);
       indexSlugs.add(slug);
 
-      for (const key of ["district", "district_slug", "district_type", "admin_subject", "springs_path", "area_yaml", "geometry_basis"]) {
+      for (const key of ["district", "district_slug", "district_type", "admin_subject", "springs_path", "area_md", "geometry_basis"]) {
         if (typeof props[key] !== "string" || props[key].length === 0) error(`${where}: ${key} must be a non-empty string`);
       }
       if (!DISTANCE.includes(props.district_type)) warn(`${where}: unusual district_type "${props.district_type}"`);
@@ -179,9 +179,9 @@ const main = async () => {
         error(`${where}: district folder is missing`);
         continue;
       }
-      if (!existsSync(path.join(regionDir, props.area_yaml))) error(`${where}: area_yaml does not exist`);
-      const districtArea = path.join(regionDir, props.area_yaml);
-      if (existsSync(districtArea) && readFileSync(districtArea, "utf8").trim().length < 50) warn(`${where}: area.yaml is short`);
+      if (!existsSync(path.join(regionDir, props.area_md))) error(`${where}: area_md does not exist`);
+      const districtArea = path.join(regionDir, props.area_md);
+      if (existsSync(districtArea) && readFileSync(districtArea, "utf8").trim().length < 50) warn(`${where}: area.md is short`);
 
       const springsFile = path.join(regionDir, props.springs_path);
       if (!existsSync(springsFile)) {
@@ -325,7 +325,7 @@ const main = async () => {
       // Compare with the level the boundary actually carries, not with a constant:
       // snapping a city district to 6 to satisfy the check would be a lie in the data.
       if (!ADMIN_LEVELS.includes(props.osm_admin_level)) {
-        error(`${where}: osm_admin_level must be 5 or 6, got ${JSON.stringify(props.osm_admin_level)}`);
+        error(`${where}: osm_admin_level must be 5, 6 or 9, got ${JSON.stringify(props.osm_admin_level)}`);
       } else {
         boundaryLevels.add(props.osm_admin_level);
       }

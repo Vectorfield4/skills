@@ -1,0 +1,280 @@
+// An open workbook: the exceljs book, its undo history and its path on disk.
+// One handle is one file the editor has open.
+
+import fs from "node:fs/promises";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import ExcelJS from "exceljs";
+
+import { buildSheetModel, sheetSummary, applyOp, captureInverse } from "./sheet-ops.mjs";
+import { sheetToCsv, parseCsv } from "../core/csv.mjs";
+import { parseInput } from "../core/format.mjs";
+
+const EXCEL_EXTENSIONS = new Set([".xlsx", ".xlsm"]);
+const CSV_EXTENSIONS = new Set([".csv", ".tsv"]);
+
+export function fileKind(filePath) {
+  const ext = path.extname(String(filePath)).toLowerCase();
+  if (EXCEL_EXTENSIONS.has(ext)) return "xlsx";
+  if (CSV_EXTENSIONS.has(ext)) return "csv";
+  return null;
+}
+
+function numericLike(text) {
+  return /^-?(0|[1-9]\d*)([.,]\d+)?$/.test(text) && text !== "";
+}
+
+export function csvToWorkbook(text, name) {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("Sheet1");
+  const rows = parseCsv(text);
+  rows.forEach((row, r) => {
+    row.forEach((value, c) => {
+      if (value === "") return;
+      const cell = sheet.getCell(r + 1, c + 1);
+      if (numericLike(value)) cell.value = Number(value.replace(",", "."));
+      else cell.value = value;
+    });
+  });
+  return { workbook, sheetName: sheet.name, label: name };
+}
+
+export class WorkbookHandle {
+  constructor(workbook, { filePath = null, name, kind = "xlsx", locale = "en", maxUndo = 60, backup = true }) {
+    this.id = randomUUID();
+    this.workbook = workbook;
+    this.filePath = filePath;
+    this.name = name;
+    this.kind = kind;
+    this.locale = locale;
+    this.maxUndo = maxUndo;
+    this.backup = backup;
+    this.dirty = false;
+    this.createdAt = Date.now();
+    this.savedAt = null;
+    this.undoStack = [];
+    this.redoStack = [];
+  }
+
+  static async open(filePath, options = {}) {
+    const absolute = path.resolve(filePath);
+    const kind = fileKind(absolute);
+    const name = path.basename(absolute);
+    if (kind === "xlsx") {
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.readFile(absolute);
+      if (!workbook.worksheets.length) workbook.addWorksheet("Sheet1");
+      return new WorkbookHandle(workbook, { ...options, filePath: absolute, name, kind });
+    }
+    if (kind === "csv") {
+      const text = await fs.readFile(absolute, "utf8");
+      const { workbook } = csvToWorkbook(text, name);
+      return new WorkbookHandle(workbook, { ...options, filePath: absolute, name, kind });
+    }
+    throw new Error(`unsupported file type: ${path.extname(absolute) || "no extension"}`);
+  }
+
+  static async fromBuffer(buffer, name, options = {}) {
+    const kind = fileKind(name);
+    if (kind === "xlsx") {
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(buffer);
+      if (!workbook.worksheets.length) workbook.addWorksheet("Sheet1");
+      return new WorkbookHandle(workbook, { ...options, name, kind });
+    }
+    if (kind === "csv") {
+      const { workbook } = csvToWorkbook(buffer.toString("utf8"), name);
+      return new WorkbookHandle(workbook, { ...options, name, kind });
+    }
+    throw new Error("only .xlsx, .xlsm, .csv or .tsv can be uploaded");
+  }
+
+  get canUndo() {
+    return this.undoStack.length > 0;
+  }
+
+  get canRedo() {
+    return this.redoStack.length > 0;
+  }
+
+  findWorksheet(name) {
+    const ws = this.workbook.getWorksheet(name);
+    if (!ws) throw new Error(`sheet "${name}" not found`);
+    return ws;
+  }
+
+  toMeta() {
+    return {
+      id: this.id,
+      name: this.name,
+      path: this.filePath,
+      kind: this.kind,
+      dirty: this.dirty,
+      sheets: this.workbook.worksheets.map((ws) => sheetSummary(ws)),
+      canUndo: this.canUndo,
+      canRedo: this.canRedo,
+      undoLabel: this.undoStack.at(-1)?.label ?? null,
+      redoLabel: this.redoStack.at(-1)?.label ?? null,
+    };
+  }
+
+  sheetModel(name) {
+    return buildSheetModel(this.findWorksheet(name), { locale: this.locale });
+  }
+
+  _record(sheetName, label, inverseOps) {
+    if (!inverseOps.length) return;
+    this.undoStack.push({ sheet: sheetName, label, ops: inverseOps });
+    if (this.undoStack.length > this.maxUndo) this.undoStack.shift();
+    this.redoStack.length = 0;
+  }
+
+  _applyRaw(sheetName, ops) {
+    const ws = this.findWorksheet(sheetName);
+    const inverses = [];
+    for (const op of ops) {
+      inverses.push(captureInverse(ws, op));
+      applyOp(ws, op);
+    }
+    return inverses.reverse().flat();
+  }
+
+  applyOps(sheetName, ops, label = null) {
+    if (!Array.isArray(ops) || ops.length === 0) return { changed: false };
+    const inverse = this._applyRaw(sheetName, ops);
+    const text = label || [...new Set(ops.map((op) => op.op))].join(", ");
+    this._record(sheetName, text, inverse);
+    this.dirty = true;
+    return { changed: true, sheet: this.sheetModel(sheetName) };
+  }
+
+  undo() {
+    const entry = this.undoStack.pop();
+    if (!entry) return { changed: false };
+    const inverse = this._applyRaw(entry.sheet, entry.ops);
+    this.redoStack.push({ sheet: entry.sheet, label: entry.label, ops: inverse });
+    this.dirty = true;
+    return { changed: true, sheet: this.sheetModel(entry.sheet), sheetName: entry.sheet };
+  }
+
+  redo() {
+    const entry = this.redoStack.pop();
+    if (!entry) return { changed: false };
+    const inverse = this._applyRaw(entry.sheet, entry.ops);
+    this.undoStack.push({ sheet: entry.sheet, label: entry.label, ops: inverse });
+    this.dirty = true;
+    return { changed: true, sheet: this.sheetModel(entry.sheet), sheetName: entry.sheet };
+  }
+
+  addSheet(requestedName) {
+    const name = this._uniqueSheetName(requestedName || "Sheet");
+    const ws = this.workbook.addWorksheet(name);
+    this.dirty = true;
+    return sheetSummary(ws);
+  }
+
+  deleteSheet(name) {
+    const ws = this.findWorksheet(name);
+    if (this.workbook.worksheets.length <= 1) {
+      throw new Error("the last sheet cannot be deleted");
+    }
+    this.workbook.removeWorksheet(ws.id);
+    this.undoStack = this.undoStack.filter((entry) => entry.sheet !== name);
+    this.redoStack = this.redoStack.filter((entry) => entry.sheet !== name);
+    this.dirty = true;
+    return { deleted: name, sheets: this.workbook.worksheets.map((w) => sheetSummary(w)) };
+  }
+
+  renameSheet(current, next) {
+    const ws = this.findWorksheet(current);
+    const target = String(next ?? "").trim();
+    if (!target) throw new Error("sheet name cannot be empty");
+    if (target === current) return sheetSummary(ws);
+    if (target.length > 31) throw new Error("sheet name is longer than 31 characters");
+    if (/[\\/?*[\]:]/.test(target)) throw new Error("sheet name cannot contain \\ / ? * [ ] :");
+    if (this.workbook.getWorksheet(target)) throw new Error(`sheet "${target}" already exists`);
+    ws.name = target;
+    for (const entry of [...this.undoStack, ...this.redoStack]) {
+      if (entry.sheet === current) entry.sheet = target;
+    }
+    this.dirty = true;
+    return sheetSummary(ws);
+  }
+
+  _uniqueSheetName(base) {
+    let index = 1;
+    let candidate = base;
+    while (this.workbook.getWorksheet(candidate)) {
+      index += 1;
+      candidate = `${base}${index}`;
+    }
+    return candidate;
+  }
+
+  async toBuffer() {
+    return this.workbook.xlsx.writeBuffer();
+  }
+
+  /**
+   * Writes the workbook. The new bytes land in a temp file first and are renamed
+   * over the target, so a crash never leaves a half-written book. With backup on,
+   * the previous file is kept next to it as <name>.bak.
+   */
+  async save(targetPath = this.filePath) {
+    if (!targetPath) throw new Error("no path to save to");
+    const absolute = path.resolve(targetPath);
+    const kind = fileKind(absolute);
+    if (!kind) throw new Error("only .xlsx/.xlsm or .csv can be saved");
+    await fs.mkdir(path.dirname(absolute), { recursive: true });
+
+    const buffer = kind === "xlsx"
+      ? Buffer.from(await this.workbook.xlsx.writeBuffer())
+      : Buffer.from(sheetToCsv(this.sheetModel(this.workbook.worksheets[0].name), { delimiter: ",", bom: true }), "utf8");
+
+    const temp = path.join(
+      path.dirname(absolute),
+      `.${path.basename(absolute)}.tmp-${process.pid}-${Date.now()}`,
+    );
+    try {
+      if (this.backup) {
+        try {
+          await fs.copyFile(absolute, `${absolute}.bak`);
+        } catch {
+          /* first save: there is nothing to back up */
+        }
+      }
+      await fs.writeFile(temp, buffer);
+      await fs.rename(temp, absolute);
+    } finally {
+      await fs.rm(temp, { force: true }).catch(() => {});
+    }
+
+    this.filePath = absolute;
+    this.kind = kind;
+    this.name = path.basename(absolute);
+    this.dirty = false;
+    this.savedAt = Date.now();
+    return { path: absolute, name: this.name, bytes: (await fs.stat(absolute)).size };
+  }
+
+  csv(sheetName, options = {}) {
+    return sheetToCsv(this.sheetModel(sheetName), { delimiter: options.delimiter ?? ",", bom: options.bom !== false });
+  }
+
+  /** Opens CSV text as a new sheet, handy for pasting large blocks. */
+  importCsvAsSheet(name, text) {
+    const sheetName = this._uniqueSheetName(name || "Import");
+    const { workbook } = csvToWorkbook(text, sheetName);
+    const source = workbook.worksheets[0];
+    const target = this.workbook.addWorksheet(sheetName);
+    source.eachRow({ includeEmpty: false }, (row, r) => {
+      row.eachCell({ includeEmpty: true }, (cell, c) => {
+        target.getCell(r, c).value = cell.value;
+      });
+    });
+    this.dirty = true;
+    return sheetSummary(target);
+  }
+}
+
+export { parseInput };

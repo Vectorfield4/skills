@@ -4,7 +4,7 @@ Loaded by `execute-task` for content sub-tasks.
 
 ## Steps
 
-1. Load `references/memory.md` → `references/rag.md` (context, per step 1.5).
+1. Load `references/memory.md`. Read `references/rag.md` only when the task payload contains relevant memory; otherwise follow project files and the brief.
 
 2. With `task.copy == "i18n"`, append copy directly to the locale
    dictionaries — no intermediaries:

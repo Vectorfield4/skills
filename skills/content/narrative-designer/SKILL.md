@@ -9,7 +9,7 @@ Turns a brief into a story clear to the target audience. Every element must be s
 
 ## Instructions
 
-1. Load prose quality rules from `devops/execute-task/references/prose-quality.md`.
+1. Load prose quality rules from `../../devops/execute-task/references/prose-quality.md`.
 
 2. Analyze the user's request.
 

@@ -65,7 +65,7 @@ URLs have no trailing slash.
 
 ## `basemap.ts`
 
-`loadBasemap()` reads `public/map/basemap.json` once per build. `placeBasemap(meta, project)` turns
+`loadBasemap(group)` reads `public/map/<group>/basemap.json` once per build. `placeBasemap(meta, project)` turns
 the raster bbox into SVG x, y, width and height. The raster is Web Mercator, so the projection is
 linear and the image lines up with district paths without extra transforms. Missing metadata is not
 an error: maps render without the underlay.

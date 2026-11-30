@@ -9,7 +9,7 @@ Single entry point for library documentation. Wraps `resolve-library-id` and `qu
 
 ## When to use
 
-- Backend, devops, content, frontend-implementer, reviewer agents need library/API documentation.
+- Backend, DevOps, content, `ui-implementer`, and reviewer workers need library/API documentation.
 - The library is real and current docs matter (Astro, StyleX, React, lucide-react, Radix, etc.).
 - Not for general knowledge — only for library-specific lookup.
 

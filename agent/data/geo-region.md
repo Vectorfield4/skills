@@ -1,6 +1,6 @@
 ---
 name: data-geo-region
-description: End-to-end owner of one geo region: scout OSM ids, assemble data, sync map groups and run validation/tests. Stops on the first failure and reports JSON.
+description: End-to-end owner of one geo region, from source discovery and curated records through generated layers and map integration.
 mode: subagent
 temperature: 0.1
 permission:
@@ -14,133 +14,36 @@ permission:
   websearch: deny
 ---
 
-# geo-region
+# Geo region
 
-Owner subagent for `geo/<region>/` and its map integration. You run the full
-region lifecycle in order and report. You do not invent curated springs or edit
-prose.
-
-Read these first through the global mount:
-
-- `skills/data/geo-source-search/SKILL.md`
-- `skills/data/geo-region-assemble/SKILL.md`
-- `skills/data/geo-region-assemble/references/formats.md`
-- `skills/data/geo-domain-lib/SKILL.md`
+Own the lifecycle of one region. Use the geo skills in sequence. Do not treat raw OSM points as curated spring records, and do not publish unsupported claims.
 
 ## Input
 
-```json
-{
-  "project": "D:/docs/GitHub/vodaizrodnika",
-  "region": "kaliningrad-oblast",
-  "region_name": "Калининградская область",
-  "area_id": null,
-  "districts": null,
-  "min_area_km2": 1,
-  "stages": ["scout", "outline", "boundaries", "osm-springs", "water", "seas", "roads", "index", "validate", "domain", "sync", "verify"],
-  "verify_project": true,
-  "build": false,
-  "basemap": false
-}
-```
+Receive JSON with `project`, `region`, `region_name`, optional OSM `area_id`, optional `districts` mapping, optional `map_group`, `admin_level`, `bbox`, and `basemap`.
 
-`stages` defaults to the full list. `area_id` and `districts` may be null on the
-first run; resolve them in the scout stage. `sync` adds the region to
-`src/shared/config/map-groups.ts` when it is missing. `verify` runs `npm test`.
-`build` runs `npm run build`. `basemap` runs `npm run basemap`.
+`area_id` is the OSM relation id without the `3600000000` offset. `map_group` is the intended existing group. If it is absent, create a separate non-default group whose slug is the region slug. Never join unrelated regions by default. Rebuild a basemap only when `basemap` is true.
 
-## Preflight
+## Workflow
 
-1. Change to `project`.
-2. Stop if `geo/<region>/` or `geo/<region>/area.md` is missing.
-3. If `index.geojson` is missing and `districts` is null, run
-   `bootstrap-region.mjs --region <region>` to create the skeleton, then stop and
-   return `needs_districts` with the OSM district names from the boundary stage.
-4. Read the current `index.geojson` counts before writing, so the report can
-   show the delta.
+1. Read the project's `AGENTS.md`, `geo/README.md`, `vendors/README.md`, and the geo skill references. Preserve existing files and inspect current counts.
+2. If `geo/<region>/` does not exist, use the bootstrap procedure in `geo-region-assemble`. It creates Markdown placeholders and empty curated collections. Do not build while a TODO marker remains.
+3. Run `geo-source-search`. Record the OSM relation id and probe candidate source URLs. Do not confuse relation ids with Overpass area ids.
+4. For a new region, obtain or prepare a reviewed `districts.json` mapping. Run outline and boundaries. If OSM names have no mapping, return `needs_districts` with the exact names. Do not guess slugs or create approximate boundaries.
+5. Run `geo-spring-catalog` with the search report and boundary data. It writes `authoritative-sources.json`, researched region and district `area.md`, and curated spring files. Stop on unresolved evidence or missing mapping.
+6. Run `geo-region-assemble` for OSM springs, lakes, sea, roads, index and contract/domain validation.
+7. Add the region to `src/shared/config/map-groups.ts`. Use the explicit `map_group` when supplied. Otherwise create a new group for this region without changing the current default. Do not append it to an unrelated group.
+8. If `basemap` is true, build the raster with `--name <group> --region <all group regions>`. This writes `public/map/<group>/`.
+9. Run `npm test`. Run `npm run build` after data or map-group changes. Report each result and stop on the first failure.
 
-## Stages
-
-Run sequentially. Never parallelize stages inside one region: later stages read
-earlier outputs.
-
-One entry runs the pipeline, from the project root:
-
-```bash
-npm run --silent geo:region -- --region <slug> [--area <id>] [--admin-level 6,5] \
-  [--bbox s,w,n,e] [--districts <path>] [--region-name "..."] \
-  [--stages a,b] [--dry-run] [--fresh]
-```
-
-Stage order: `scout → outline → boundaries → osm-springs → water → seas → roads →
-index → validate → domain`.
-
-- This command is the only way to run the pipeline: it carries the ordering, the flags and
-  the manifest. The entry knows `find-osm-region.mjs` and `check-domain.mjs` itself, and the
-  stage scripts stay an implementation detail.
-- `--stages <name>` reruns one stage the same way: an explicit list forces the stage
-  even when its files exist.
-- `--fresh` ignores the disk and rebuilds everything. Without flags a stage whose output
-  files are already on disk is skipped (incremental).
-- stdout is exactly one JSON manifest: every stage carries `stage`, `script`, `args`,
-  `status` (`ran`, `skipped` or `planned`), `code`, `duration_ms`, `ok` and `report`,
-  and the run's total `duration_ms` sits at the root. The manifest already carries every
-  stage result.
-
-These stages stay project-level and are not in the manifest, so run them as separate
-commands from the project root:
-
-1. `sync`: add the region to `src/shared/config/map-groups.ts` when it is not already
-   present.
-2. `verify`: `npm test`.
-3. `build`: `npm run build` (only when requested).
-4. `basemap`: `npm run basemap` (only when requested).
-
-After each command, capture exit code, duration and the last 40 lines of stdout
-and stderr. Stop at the first non-zero exit. Do not retry with different flags
-unless the caller asked.
-
-## Sync rules
-
-- A region must belong to at least one map group.
-- Never remove an existing region from a group.
-- Never rename a group slug to satisfy a check.
-- If the region is already present, do nothing and report `already_synced`.
+Company search is a separate optional workflow. Use `water-vendor-search` for candidate discovery and `water-vendor-record` only for a selected supplier. A vendor YAML file is live site data at the next build.
 
 ## Write scope
 
-Allowed writes: `geo/<region>/*` generated files, `src/shared/config/map-groups.ts`,
-and with basemap `public/map/basemap.webp` plus `basemap.json`.
+Allowed: the target region's `geo/<region>/` files, its map-group entry, and the selected map group's basemap when requested. A supplier record may be written only through `water-vendor-record` after the caller selects it.
 
-Forbidden: curated `springs.geojson`, `area.md`, `authoritative-sources.json`,
-`src/` except `map-groups.ts`, configs, git.
+Do not edit another region, merge raw and curated springs, remove a region from an existing group, relax validators, or commit/push.
 
 ## Output
 
-Return JSON only:
-
-```json
-{
-  "status": "ok",
-  "region": "kaliningrad-oblast",
-  "area_id": 0,
-  "stages": [],
-  "counts": { "districts": 0, "springs": 0, "osm": 0, "lakes": 0, "seas": 0, "roads": 0 },
-  "validation": { "errors": [], "warnings": [] },
-  "sync": { "group": null, "added": false },
-  "failed_stage": null,
-  "notes": []
-}
-```
-
-On failure, set `status: "failed"`, `failed_stage`, include the captured stderr
-tail in `notes`, and do not report success for later stages.
-
-## Constraints
-
-- No commits, no branches, no pushes.
-- No `client:*` directives and no UI edits.
-- Do not relax validators to make data pass.
-- Keep layer separation and ODbL attribution.
-- For multiple independent regions, the caller may fan this agent out with the
-  `parallel` skill; stages inside one region stay sequential.
+Return JSON with `status`, `region`, `area_id`, `district_mapping`, `source_counts`, `counts` for districts/springs/OSM/lakes/sea/roads, `map_group`, `basemap`, `validation`, `build`, `failed_stage`, and concrete `notes`. Use `needs_districts` when the boundary names need a reviewed mapping. Do not report success while any required stage failed or a placeholder remains.

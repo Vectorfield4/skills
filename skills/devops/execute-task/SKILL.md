@@ -17,19 +17,22 @@ Parse per your task type; do not assume absent keys.
 - Do NOT create a worktree; run NO git network ops (fetch/pull/rebase/push).
 - Skip the placement check for `type: init`.
 
-### 1.5. Memory contract (mandatory for `component` and `review`)
+### 1.5. Memory contract (`component` and `review`)
 
 Before step 2, consume the memory payload:
 
-- `task.metadata.memory_context` is the only memory context. Do not recall.
+- `task.metadata.memory_context` is the only memory context. Do not recall from
+  workers; the architect supplies it only when relevant prior experience was
+  found.
 - Treat each `task.metadata.anti_patterns` entry as a hard warning (apply to avoid repeating the failure). Project `AGENTS.md` still overrides on conflict.
-- If both fields are absent, proceed without memory — workers never run ad-hoc recall; the owning architect fills both fields for task runs.
+- If both fields are absent, proceed without memory. Workers never run ad-hoc
+  recall.
 
 ### 2. Dispatch by task type
 - `type == "init"` → load `references/init.md`
-- `type == "content"` → load `references/memory.md` → `references/rag.md` → `references/content.md`
-- `component == true` → load `references/memory.md` → `references/rag.md` → `references/component.md`
-- `type == "review"` → load `references/memory.md` → `references/rag.md` → `references/review-fix.md`
+- `type == "content"` → load `references/memory.md` → `references/content.md`; read `references/rag.md` only when relevant memory was supplied
+- `component == true` → load `references/memory.md` → `references/component.md`; read `references/rag.md` only when relevant memory was supplied
+- `type == "review"` → load `references/memory.md` → `references/review-fix.md`; read `references/rag.md` only for a bounced or consequential task
 - Otherwise → report "Unknown task type"
 
 Work in the worktree: `git add <changed files>` and

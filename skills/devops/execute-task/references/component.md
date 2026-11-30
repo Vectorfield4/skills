@@ -24,10 +24,10 @@ tool accepts `task` only as a string).
 2. **Identify component type** — from `task.type` / `task.metadata.type`,
    else infer from `title`/`description`.
 
-3. **Consume memory (architect-supplied)** — load `references/rag.md` if not
-   loaded. Use `task.metadata.memory_context` as your only memory context and
+3. **Consume memory (architect-supplied)** — use `task.metadata.memory_context` as your only memory context and
    treat each `task.metadata.anti_patterns` entry as a warning. Never recall. If
    context is absent or the call fails, continue without it.
+   API details, when needed, are in `../../../ai/references/pgvector-api.md`.
 
 4. **Place** — work inside `task.cwd`, the single worktree. If the index lock
    is busy (a sibling worker committing), wait briefly and retry.

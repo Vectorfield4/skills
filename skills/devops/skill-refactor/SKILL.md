@@ -1,21 +1,21 @@
 ---
 name: skill-refactor
-description: "Audits and refactors the centralized skills/agent repository for unification: fixes broken cross-skill references, normalizes frontmatter, parameterizes project-specific paths, adds agent names, and applies unslop. Use when unifying skills after migration or when references/paths/frontmatter are inconsistent."
+description: "Audits and refactors the centralized skills/agent repository: fixes broken and shared references, normalizes frontmatter, and parameterizes project-specific paths. Use when references, paths, or skill metadata are inconsistent."
 ---
 
 # Skill Refactor
 
-Refactor the centralized skills and agent repository for maximum ROI with minimal risk. Operate only inside `D:\docs\GitHub\skills`.
+Refactor the centralized skills and agent repository for maximum ROI with minimal risk. Resolve the repository root with `git rev-parse --show-toplevel`; operate only when it contains `skills/`, `agent/`, and `lib/`.
 
 ## ROI order
 
 1. Quick wins: fix broken cross-skill references, normalize frontmatter, add `name` to agents.
 2. Medium impact: parameterize project-specific paths in high-traffic skills.
-3. Final polish: apply `unslop` to all `SKILL.md` and agent files, then validate.
+3. Final polish: remove clear AI filler only from files that need a content change, then validate.
 
 ## Inputs
 
-- Central repo root: `D:\docs\GitHub\skills`
+- Central repo root: the result of `git rev-parse --show-toplevel`.
 - Domain map: `skills/<domain>/<skill>/SKILL.md`
 - Agent map: `agent/<domain>/<agent>.md`
 
@@ -28,14 +28,24 @@ Refactor the centralized skills and agent repository for maximum ROI with minima
 
 ## Step 2: Fix cross-skill references
 
-Broken references caused by domain layout. Update:
+Resolve every referenced file from the directory of the file containing the
+reference. Update broken links and use shared references when the same protocol
+or contract is needed by multiple skills:
 
-- `content/content-strategist`: `execute-task/references/prose-quality.md` → `devops/execute-task/references/prose-quality.md`
-- `content/narrative-designer`: same replacement.
-- `content/write-service`: `write-article/references/jev.md` → `../write-article/references/jev.md`
-- `content/write-solution`: same replacement.
+- Resolve each reference relative to the directory containing its `SKILL.md` and confirm that the target exists.
+- For sibling skills in one domain, use `../<sibling-skill>/...`; across domains, use `../../<domain>/<skill>/...`.
+- Keep skill-specific material under that skill's `references/` directory.
+- Put genuinely shared protocols and contracts under
+  `skills/<domain>/references/<topic>.md`; do not add a `SKILL.md` there unless
+  it represents a callable process.
+- From `skills/<domain>/<skill>/SKILL.md`, reach a shared reference with
+  `../../<domain>/references/<topic>.md`. From a nested file such as
+  `skills/<domain>/<skill>/references/workflow.md`, use
+  `../../../<domain>/references/<topic>.md`.
+- Check relative paths from the actual source file and ensure the target exists.
+- Keep the existing `../write-article/references/jev.md` references in `write-service` and `write-solution`.
 
-Rule: any reference crossing domains must use `../<domain>/<skill>/...` or an absolute central path.
+Rule: references are relative to the source skill directory; do not introduce host-specific absolute paths.
 
 ## Step 3: Parameterize project-specific paths
 
@@ -62,21 +72,18 @@ Priority files:
 
 ## Step 4: Normalize agent metadata
 
-Add a `name` field to every agent frontmatter using kebab-case matching the file name:
+For every `.md` under `agent/`, validate YAML frontmatter and a unique kebab-case
+`name`. Add only missing names, derived from the filename; prefix the domain if
+needed to avoid a duplicate. Do not keep a static list of files that were
+already fixed.
 
-- `agent/creative/art-agent.md` → `name: creative-art-agent`
-- `agent/marketing/competitor-scout.md` → `name: marketing-competitor-scout`
-- `agent/content/prose-critic.md` → `name: content-prose-critic`
-- `agent/content/service-critic.md` → `name: content-service-critic`
+## Step 5: Review prose
 
-## Step 5: Apply unslop
+Use the `unslop` skill only on files already identified for a content edit:
 
-Run the `unslop` skill on every `SKILL.md` and agent `.md`:
-
-1. Scan for AI tells, filler, repeated phrasing.
-2. Rewrite while preserving meaning and triggers.
-3. Keep frontmatter intact.
-4. Keep code blocks and paths unchanged.
+1. Remove specific filler or repeated phrasing that makes the instruction harder to follow.
+2. Preserve behavior, triggers, metadata, code blocks, and paths.
+3. Do not rewrite the repository in bulk for stylistic consistency alone.
 
 ## Step 6: Validate
 
@@ -84,11 +91,11 @@ Run the `unslop` skill on every `SKILL.md` and agent `.md`:
 2. All agent `.md` have `name`.
 3. All relative cross-skill references resolve under `skills/`.
 4. No accidental edits to project repositories.
-5. `git status` shows only intended changes in `D:\docs\GitHub\skills`.
+5. `git status` shows only intended changes in the resolved central skills repository.
 
 ## Safety
 
-- Edit only files under `D:\docs\GitHub\skills`.
+- Edit only files under the resolved central skills repository.
 - Do not follow symlinks back into project repositories.
 - Do not remove skill content, only normalize references and prose.
 - Preserve triggers and code blocks.

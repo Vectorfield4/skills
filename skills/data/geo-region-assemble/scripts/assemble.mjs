@@ -373,7 +373,7 @@ const districtsGap = (regionDir) => {
     const slug = feature.properties?.district_slug;
     if (!slug) continue;
     const districtDir = path.join(regionDir, slug);
-    if (!existsSync(path.join(districtDir, "area.yaml")) || !existsSync(path.join(districtDir, "springs.geojson"))) {
+    if (!existsSync(path.join(districtDir, "area.md")) || !existsSync(path.join(districtDir, "springs.geojson"))) {
       missing.push({ slug, district: feature.properties?.district ?? slug });
     }
   }

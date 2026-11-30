@@ -47,4 +47,4 @@ Without `--out` the JSON goes to stdout.
 
 ## Tests
 
-`npm test` in `D:\docs\GitHub\skills`.
+`npm test` from the root of the central skills repository.

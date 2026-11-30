@@ -193,5 +193,5 @@ Proxy constraints, measured on 2026-10-23:
 
 ## Validation
 
-- Run `npm test` in `D:\docs\GitHub\skills`.
-- Run `npm run doctor` in `D:\docs\GitHub\skills`.
+- Run `npm test` from the root of the central skills repository.
+- Run `npm run doctor` from the root of the central skills repository.

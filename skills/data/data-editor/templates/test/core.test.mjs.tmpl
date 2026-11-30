@@ -1,0 +1,95 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { a1ToRange, colToName, nameToCol, rangeToA1, rcToA1 } from "../src/core/cellref.mjs";
+import {
+  buildMergeMap,
+  createSheet,
+  getCell,
+  putCell,
+  rangeToTsv,
+  selectionStats,
+} from "../src/core/model.mjs";
+import { parseCsv, rowsToCsv, sheetToCsv } from "../src/core/csv.mjs";
+import { displayValue, formatNumber, parseInput } from "../src/core/format.mjs";
+import { shiftMerges } from "../src/core/merge-ops.mjs";
+import { parseConfig } from "../src/core/config.mjs";
+
+test("A1 addressing round-trips", () => {
+  assert.equal(colToName(0), "A");
+  assert.equal(colToName(25), "Z");
+  assert.equal(colToName(26), "AA");
+  assert.equal(nameToCol("AA"), 26);
+  assert.equal(rcToA1(0, 0), "A1");
+  assert.deepEqual(a1ToRange("B2:D4"), { r0: 1, c0: 1, r1: 3, c1: 3 });
+  assert.equal(rangeToA1({ r0: 3, c0: 3, r1: 1, c1: 1 }), "B2:D4");
+  assert.deepEqual(a1ToRange("$A$1"), { r0: 0, c0: 0, r1: 0, c1: 0 });
+});
+
+test("typed input becomes the right cell value", () => {
+  assert.deepEqual(parseInput("12,5"), { type: "number", value: 12.5 });
+  assert.deepEqual(parseInput(" 42 "), { type: "number", value: 42 });
+  assert.deepEqual(parseInput("=SUM(A1:A2)"), { type: "formula", value: "SUM(A1:A2)" });
+  assert.deepEqual(parseInput("true"), { type: "boolean", value: true });
+  assert.deepEqual(parseInput(""), { type: "empty", value: null });
+  assert.deepEqual(parseInput("'0123"), { type: "text", value: "0123" });
+  assert.deepEqual(parseInput("03.04.2026", "dd.mm.yyyy"), {
+    type: "date",
+    value: new Date(2026, 3, 3),
+  });
+});
+
+test("number and date display follow the locale", () => {
+  assert.equal(formatNumber(1234567.5, "#,##0.00", { locale: "ru" }), "1 234 567.50");
+  assert.equal(formatNumber(0.256, "0.0%"), "25.6%");
+  assert.equal(displayValue(3, "0.00", { locale: "en" }), "3.00");
+  assert.equal(displayValue(true, null, { locale: "ru" }), "ИСТИНА");
+  assert.equal(displayValue(new Date(2026, 10, 20), "dd.mm.yyyy", { locale: "ru" }), "20.11.2026");
+});
+
+test("CSV writes RFC 4180 and reads back", () => {
+  const rows = [["a", "b,c", 'say "hi"'], ["line\nbreak", "", "3"]];
+  const text = rowsToCsv(rows);
+  assert.deepEqual(parseCsv(text), rows);
+  assert.equal(parseCsv("a;b\n1;2", { delimiter: ";" })[1][1], "2");
+  assert.deepEqual(parseCsv("a,b\n1,2\n,\n"), [["a", "b"], ["1", "2"]]);
+});
+
+test("sheet model keeps sparse cells and merges", () => {
+  const sheet = createSheet("Data");
+  putCell(sheet, 0, 0, { v: "Name", t: "s", f: null, text: "Name", style: null });
+  putCell(sheet, 1, 1, { v: 5, t: "n", f: null, text: "5", style: null });
+  assert.equal(getCell(sheet, 1, 1).v, 5);
+  assert.equal(rangeToTsv(sheet, { r0: 0, c0: 0, r1: 1, c1: 1 }), "Name\t\n\t5");
+  const stats = selectionStats(sheet, { r0: 0, c0: 0, r1: 1, c1: 1 });
+  assert.equal(stats.filled, 2);
+  assert.equal(stats.sum, 5);
+  sheet.merges = ["A1:B1"];
+  const map = buildMergeMap(sheet);
+  assert.equal(map.get("0:0").master, true);
+  assert.equal(map.get("0:1").master, false);
+  assert.match(sheetToCsv(sheet), /^Name/);
+});
+
+test("merged ranges shift on insert and delete", () => {
+  assert.deepEqual(shiftMerges(["A1:B2"], { axis: "row", at: 0, count: 1, delta: 1 }), ["A2:B3"]);
+  assert.deepEqual(shiftMerges(["A1:B2"], { axis: "col", at: 1, count: 1, delta: 1 }), ["A1:C2"]);
+  assert.deepEqual(shiftMerges(["A1:B2"], { axis: "row", at: 0, count: 1, delta: -1 }), ["A1:B1"]);
+  assert.deepEqual(shiftMerges(["A2:B3"], { axis: "row", at: 0, count: 1, delta: -1 }), ["A1:B2"]);
+});
+
+test("config is flat, strict and defaults the author", () => {
+  const config = parseConfig(`
+# local editor
+port: 4400
+locale: "ru"
+read_only: true
+`);
+  assert.equal(config.port, 4400);
+  assert.equal(config.locale, "ru");
+  assert.equal(config.read_only, true);
+  assert.equal(config.author, "Vectorfield4 (Kuksov Filipp)");
+  assert.throws(() => parseConfig("nope: 1\n"), /unknown config keys/);
+  assert.throws(() => parseConfig("  port: 1\n"), /indented/);
+  assert.throws(() => parseConfig("port: 0\n"), /between 1 and 65535/);
+});

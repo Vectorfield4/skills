@@ -1,0 +1,345 @@
+// Sheet operations over exceljs: insert/delete rows and columns, styles, merges,
+// and the raw snapshots that make undo exact.
+//
+// Every op first captures the raw cells (value plus the full exceljs style), so
+// undo restores formatting one to one instead of an approximation.
+
+import { a1ToRange, rangeToA1, normalizeRange } from "../core/cellref.mjs";
+import { mergesInRange, shiftMerges } from "../core/merge-ops.mjs";
+import { createSheet } from "../core/model.mjs";
+import {
+  cellToModel,
+  snapshotCell,
+  restoreCell,
+  applyStylePatch,
+  styleToModel,
+  hasVisibleStyle,
+} from "./cells.mjs";
+
+export const MAX_UNDO = 60;
+
+export function buildSheetModel(ws, options = {}) {
+  const sheet = createSheet(ws.name);
+  sheet.rowCount = Math.max(ws.rowCount ?? 0, 1);
+  sheet.colCount = Math.max(ws.columnCount ?? 0, 1);
+  sheet.merges = [...(ws.model?.merges ?? [])];
+
+  ws.eachRow({ includeEmpty: false }, (row) => {
+    const r = row.number - 1;
+    if (row.height != null) sheet.rowHeights[String(r)] = row.height;
+    row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+      if (cell.isMerged && cell.master && cell.master.address !== cell.address) return;
+      const model = cellToModel(cell, r, colNumber - 1, options);
+      if (model) sheet.cells[`${r}:${colNumber - 1}`] = model;
+    });
+  });
+
+  for (let c = 1; c <= sheet.colCount; c += 1) {
+    const width = ws.getColumn(c).width;
+    if (width != null) sheet.colWidths[String(c - 1)] = width;
+  }
+  return sheet;
+}
+
+export function sheetSummary(ws) {
+  const sheet = buildSheetModel(ws);
+  return {
+    name: ws.name,
+    rowCount: sheet.rowCount,
+    colCount: sheet.colCount,
+    filled: Object.keys(sheet.cells).length,
+    merges: sheet.merges.length,
+  };
+}
+
+/* Snapshots */
+
+function fullRange(ws) {
+  return {
+    r0: 0,
+    c0: 0,
+    r1: Math.max(ws.rowCount ?? 1, 1) - 1,
+    c1: Math.max(ws.columnCount ?? 1, 1) - 1,
+  };
+}
+
+function captureRegionSnapshot(ws, range) {
+  const cells = [];
+  ws.eachRow({ includeEmpty: false }, (row) => {
+    const r = row.number - 1;
+    if (r < range.r0 || r > range.r1) return;
+    row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+      const c = colNumber - 1;
+      if (c < range.c0 || c > range.c1) return;
+      if (cell.value == null && !hasVisibleStyle(styleToModel(cell))) return;
+      cells.push({ r, c, ...snapshotCell(cell) });
+    });
+  });
+
+  const rowHeights = {};
+  for (let r = range.r0; r <= range.r1; r += 1) {
+    const row = ws.getRow(r + 1);
+    if (row && row.height != null) rowHeights[String(r)] = row.height;
+  }
+  const colWidths = {};
+  for (let c = range.c0; c <= range.c1; c += 1) {
+    const column = ws.getColumn(c + 1);
+    if (column && column.width != null) colWidths[String(c)] = column.width;
+  }
+
+  return {
+    op: "restoreRegion",
+    range,
+    cells,
+    merges: mergesInRange(ws.model?.merges ?? [], range),
+    rowHeights,
+    colWidths,
+  };
+}
+
+/** Inverse ops for one op, in the order they must be applied. */
+export function captureInverse(ws, op) {
+  switch (op.op) {
+    case "setCells": {
+      if (!op.cells?.length) return [];
+      const rows = op.cells.map((cell) => cell.r);
+      const cols = op.cells.map((cell) => cell.c);
+      return [captureRegionSnapshot(ws, {
+        r0: Math.min(...rows),
+        c0: Math.min(...cols),
+        r1: Math.max(...rows),
+        c1: Math.max(...cols),
+      })];
+    }
+    case "style":
+    case "merge":
+    case "unmerge":
+    case "restoreRegion":
+      return [captureRegionSnapshot(ws, normalizeRange(op.range.r0, op.range.c0, op.range.r1, op.range.c1))];
+    case "insertRows":
+      return [{ op: "deleteRows", at: op.at, count: op.count }];
+    case "insertCols":
+      return [{ op: "deleteCols", at: op.at, count: op.count }];
+    case "deleteRows":
+      return [
+        { op: "insertRows", at: op.at, count: op.count },
+        captureRegionSnapshot(ws, fullRange(ws)),
+      ];
+    case "deleteCols":
+      return [
+        { op: "insertCols", at: op.at, count: op.count },
+        captureRegionSnapshot(ws, fullRange(ws)),
+      ];
+    case "colWidths": {
+      const widths = {};
+      for (const key of Object.keys(op.widths ?? {})) {
+        widths[key] = ws.getColumn(Number(key) + 1).width ?? null;
+      }
+      return [{ op: "colWidths", widths }];
+    }
+    case "rowHeights": {
+      const heights = {};
+      for (const key of Object.keys(op.heights ?? {})) {
+        heights[key] = ws.getRow(Number(key) + 1).height ?? null;
+      }
+      return [{ op: "rowHeights", heights }];
+    }
+    default:
+      return [];
+  }
+}
+
+/* Apply */
+
+function assertSheetOp(op) {
+  if (!op || typeof op !== "object" || typeof op.op !== "string") {
+    throw new Error("an op must be an object with an op field");
+  }
+}
+
+function requireInt(value, name) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 0) throw new Error(`${name} must be a non-negative integer`);
+  return n;
+}
+
+function clearCell(cell) {
+  cell.value = null;
+  cell.font = null;
+  cell.fill = null;
+  cell.border = null;
+  cell.alignment = null;
+  cell.numFmt = null;
+  cell.protection = null;
+}
+
+function unmergeAll(ws) {
+  const merges = [...(ws.model?.merges ?? [])];
+  for (const ref of merges) {
+    const r = a1ToRange(ref);
+    try {
+      ws.unMergeCells(r.r0 + 1, r.c0 + 1, r.r1 + 1, r.c1 + 1);
+    } catch {
+      /* already unmerged: nothing to do */
+    }
+  }
+  return merges;
+}
+
+function remerge(ws, merges) {
+  for (const ref of merges) {
+    try {
+      ws.mergeCells(ref);
+    } catch {
+      /* the range may collapse after a delete: skip it */
+    }
+  }
+}
+
+function setInputValue(ws, item) {
+  const cell = ws.getCell(item.r + 1, Number(item.c) + 1);
+  if (item.f) {
+    cell.value = { formula: String(item.f).replace(/^=/, "") };
+    return;
+  }
+  if (item.v == null || item.v === "") {
+    cell.value = null;
+    return;
+  }
+  switch (item.t) {
+    case "n":
+      cell.value = Number(item.v);
+      break;
+    case "b":
+      cell.value = Boolean(item.v);
+      break;
+    case "d":
+      cell.value = item.v instanceof Date ? item.v : new Date(item.v);
+      break;
+    default:
+      cell.value = String(item.v);
+  }
+}
+
+export function applyOp(ws, op) {
+  assertSheetOp(op);
+  switch (op.op) {
+    case "setCells": {
+      for (const item of op.cells ?? []) {
+        requireInt(item.r, "r");
+        requireInt(item.c, "c");
+        setInputValue(ws, item);
+        if (item.style) applyStylePatch(ws.getCell(item.r + 1, Number(item.c) + 1), item.style);
+        if (item.nf) ws.getCell(item.r + 1, Number(item.c) + 1).numFmt = item.nf;
+      }
+      break;
+    }
+    case "style": {
+      const range = normalizeRange(op.range.r0, op.range.c0, op.range.r1, op.range.c1);
+      for (let r = range.r0; r <= range.r1; r += 1) {
+        for (let c = range.c0; c <= range.c1; c += 1) {
+          applyStylePatch(ws.getCell(r + 1, c + 1), op.style ?? {});
+        }
+      }
+      break;
+    }
+    case "insertRows": {
+      const at = requireInt(op.at, "at");
+      const count = Math.max(1, requireInt(op.count, "count"));
+      const merges = unmergeAll(ws);
+      ws.spliceRows(at + 1, 0, ...Array.from({ length: count }, () => []));
+      remerge(ws, shiftMerges(merges, { axis: "row", at, count, delta: 1 }));
+      break;
+    }
+    case "deleteRows": {
+      const at = requireInt(op.at, "at");
+      const count = Math.max(1, requireInt(op.count, "count"));
+      const merges = unmergeAll(ws);
+      ws.spliceRows(at + 1, count);
+      remerge(ws, shiftMerges(merges, { axis: "row", at, count, delta: -1 }));
+      break;
+    }
+    case "insertCols": {
+      const at = requireInt(op.at, "at");
+      const count = Math.max(1, requireInt(op.count, "count"));
+      const merges = unmergeAll(ws);
+      const rows = Math.max(ws.rowCount, 1);
+      const empty = Array.from({ length: count }, () => new Array(rows).fill(null));
+      ws.spliceColumns(at + 1, 0, ...empty);
+      remerge(ws, shiftMerges(merges, { axis: "col", at, count, delta: 1 }));
+      break;
+    }
+    case "deleteCols": {
+      const at = requireInt(op.at, "at");
+      const count = Math.max(1, requireInt(op.count, "count"));
+      const merges = unmergeAll(ws);
+      ws.spliceColumns(at + 1, count);
+      remerge(ws, shiftMerges(merges, { axis: "col", at, count, delta: -1 }));
+      break;
+    }
+    case "colWidths": {
+      for (const [key, width] of Object.entries(op.widths ?? {})) {
+        const column = ws.getColumn(Number(key) + 1);
+        column.width = width == null ? undefined : Number(width);
+      }
+      break;
+    }
+    case "rowHeights": {
+      for (const [key, height] of Object.entries(op.heights ?? {})) {
+        ws.getRow(Number(key) + 1).height = height == null ? undefined : Number(height);
+      }
+      break;
+    }
+    case "merge": {
+      const range = normalizeRange(op.range.r0, op.range.c0, op.range.r1, op.range.c1);
+      if (range.r0 === range.r1 && range.c0 === range.c1) break;
+      ws.mergeCells(rangeToA1(range));
+      break;
+    }
+    case "unmerge": {
+      const range = normalizeRange(op.range.r0, op.range.c0, op.range.r1, op.range.c1);
+      for (const ref of mergesInRange(ws.model?.merges ?? [], range)) {
+        const m = a1ToRange(ref);
+        try {
+          ws.unMergeCells(m.r0 + 1, m.c0 + 1, m.r1 + 1, m.c1 + 1);
+        } catch {
+          /* already unmerged */
+        }
+      }
+      break;
+    }
+    case "restoreRegion": {
+      const range = normalizeRange(op.range.r0, op.range.c0, op.range.r1, op.range.c1);
+      for (const ref of mergesInRange(ws.model?.merges ?? [], range)) {
+        const m = a1ToRange(ref);
+        try {
+          ws.unMergeCells(m.r0 + 1, m.c0 + 1, m.r1 + 1, m.c1 + 1);
+        } catch {
+          /* already unmerged */
+        }
+      }
+      ws.eachRow({ includeEmpty: false }, (row) => {
+        const r = row.number - 1;
+        if (r < range.r0 || r > range.r1) return;
+        row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+          const c = colNumber - 1;
+          if (c < range.c0 || c > range.c1) return;
+          clearCell(cell);
+        });
+      });
+      for (const [key, height] of Object.entries(op.rowHeights ?? {})) {
+        ws.getRow(Number(key) + 1).height = height;
+      }
+      for (const [key, width] of Object.entries(op.colWidths ?? {})) {
+        ws.getColumn(Number(key) + 1).width = width;
+      }
+      for (const item of op.cells ?? []) {
+        restoreCell(ws.getCell(item.r + 1, item.c + 1), item);
+      }
+      remerge(ws, op.merges ?? []);
+      break;
+    }
+    default:
+      throw new Error(`unknown op: ${op.op}`);
+  }
+}
