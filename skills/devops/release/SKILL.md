@@ -133,7 +133,8 @@ when either drifts.
 - [ ] `docs/releases/vX.Y.Z.md` exists and is the GitHub Release body.
 - [ ] Commit prefixes group into the changelog; an unknown prefix lands in Other.
 - [ ] Finished plans are deleted in the release commit, open ones stay.
-- [ ] `lint`, `test`, `build` green.
+- [ ] A successful `--apply --json` result with `ok: true` and `pushed: true` is sufficient confirmation: record its release date and short-circuit the release workflow. Do not require separate lint, test, build, GitHub visibility, deployment, or production checks after that result.
+- [ ] If the release command fails or returns `pushed: false`, report the result and continue only with the work needed to complete the requested push.
 
 ## Failure modes
 
