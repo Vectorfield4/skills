@@ -1,6 +1,6 @@
 ---
 name: release
-description: Use when cutting a version of the project - bumping `package.json`, writing the `docs/releases/vX.Y.Z.md` changelog from the commits since the last tag, deleting finished plans, and committing + tagging + pushing so `ssg.yaml` deploys it. Triggers: "Release", "release", "cut a release", "bump version", "bump patch", "bump minor", "bump major", "РІС‹РїСѓСЃС‚РёС‚СЊ РІРµСЂСЃРёСЋ", "РЅРѕРІР°СЏ РІРµСЂСЃРёСЏ", "Р·Р°СЂРµР»РёР·РёС‚СЊ", "РїРѕРґРЅСЏС‚СЊ РІРµСЂСЃРёСЋ", "СЂРµР»РёР·".
+description: 'Use when cutting a version of the project - bumping `package.json`, writing the `docs/releases/vX.Y.Z.md` changelog from the commits since the last tag, deleting finished plans, and committing + tagging + pushing so `ssg.yaml` deploys it. Triggers: "Release", "release", "cut a release", "bump version", "bump patch", "bump minor", "bump major", "выпустить версию", "новая версия", "зарелизить", "поднять версию", "релиз".'
 ---
 
 # Release
@@ -69,9 +69,7 @@ already exists.
 2. Show the user the version range, the group counts and the plans list.
 3. For `major`, get an explicit yes, then pass `--yes`.
 4. Apply: `--apply`, or `--apply --no-push` when the push is not wanted yet.
-5. Verify: `git tag --points-at HEAD`, the pushed tag, and
-   `docs/releases/vX.Y.Z.md`. `ssg.yaml` runs on the `v*` tag push, reads the
-   version from `package.json`, and uses the note as the release body.
+5. **Short-circuit after a successful push.** If `--apply --json` returns `ok: true` and `pushed: true`, treat the release as complete and trust GitHub. Do not query GitHub Releases, Actions runs, deployment state, or the production site; do not wait for remote visibility or perform a separate verification step. If the command fails or returns `pushed: false`, report that outcome and continue only with the work needed to complete the requested push.
 
 Never hand-edit the version to skip the flow, and never edit `ssg.yaml` to pass a
 version: the workflow reads the file.
