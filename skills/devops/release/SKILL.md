@@ -69,7 +69,7 @@ already exists.
 2. Show the user the version range, the group counts and the plans list.
 3. For `major`, get an explicit yes, then pass `--yes`.
 4. Apply: `--apply`, or `--apply --no-push` when the push is not wanted yet.
-5. **Short-circuit after a successful push.** If `--apply --json` returns `ok: true` and `pushed: true`, treat the release as complete and trust GitHub. Do not query GitHub Releases, Actions runs, deployment state, or the production site; do not wait for remote visibility or perform a separate verification step. If the command fails or returns `pushed: false`, report that outcome and continue only with the work needed to complete the requested push.
+5. **Trust GitHub and short-circuit after a successful release.** If `--apply --json` returns `ok: true` and `pushed: true`, accept that successful GitHub release result as sufficient confirmation, record the release date, and treat the release as complete. Do not query GitHub Releases, Actions runs, deployment state, or the production site; do not wait for remote visibility or perform a separate verification step. If the command fails or returns `pushed: false`, report that outcome and continue only with the work needed to complete the requested push.
 
 Never hand-edit the version to skip the flow, and never edit `ssg.yaml` to pass a
 version: the workflow reads the file.
