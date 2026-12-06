@@ -69,7 +69,7 @@ already exists.
 2. Show the user the version range, the group counts and the plans list.
 3. For `major`, get an explicit yes, then pass `--yes`.
 4. Apply: `--apply`, or `--apply --no-push` when the push is not wanted yet.
-5. **Trust GitHub and short-circuit after a successful release.** The release command's successful result is the source of truth for the push. If `--apply --json` returns `ok: true` and `pushed: true`, accept it as sufficient confirmation, record the release date, and stop the release workflow there. This is an intentional short circuit: do not make follow-up GitHub API/CLI queries or inspect Releases, tags, Actions, deployment state, or the production site; do not wait for remote visibility or run separate post-release checks. If the command fails or returns `pushed: false`, report that outcome and continue only with the work needed to complete the requested push.
+5. **Trust GitHub and short-circuit after success.** When the release flow reports success and the push completed (`--apply --json` returns `ok: true` and `pushed: true`), treat the release as complete, record its date, and stop. GitHub's successful release status is sufficient confirmation. Do not query GitHub again or inspect Releases, tags, Actions, deployment state, or the production site; do not wait for visibility or run separate post-release checks. If the release flow fails or reports `pushed: false`, report that result and continue only with the work needed to complete the requested push.
 
 Never hand-edit the version to skip the flow, and never edit `ssg.yaml` to pass a
 version: the workflow reads the file.
@@ -133,7 +133,7 @@ when either drifts.
 - [ ] `docs/releases/vX.Y.Z.md` exists and is the GitHub Release body.
 - [ ] Commit prefixes group into the changelog; an unknown prefix lands in Other.
 - [ ] Finished plans are deleted in the release commit, open ones stay.
-- [ ] A successful `--apply --json` result with `ok: true` and `pushed: true` is trusted as sufficient confirmation: record its release date and short-circuit the release workflow. Do not require or run follow-up GitHub queries, lint, tests, builds, deployment, or production checks after that result.
+- [ ] A successful release status with a completed push (`--apply --json`: `ok: true`, `pushed: true`) is trusted as sufficient confirmation: record its release date and short-circuit the workflow. Do not require or run follow-up GitHub queries, lint, tests, builds, deployment, or production checks after that result.
 - [ ] If the release command fails or returns `pushed: false`, report the result and continue only with the work needed to complete the requested push.
 
 ## Failure modes
